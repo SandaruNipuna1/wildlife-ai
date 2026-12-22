@@ -5,7 +5,7 @@ import argparse
 import csv
 import json
 import tarfile
-from collections import Counter, defaultdict
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -76,6 +76,33 @@ def _selection_group(category: dict[str, Any]) -> str | None:
     return None
 
 
+def _diversity_group(category: dict[str, Any], selection_group: str) -> str:
+    """Return a broad subgroup used to diversify fish and invertebrate picks."""
+    supercategory = _field(category, "supercategory").casefold()
+    taxon_class = _field(category, "class", "class_name", "taxon_class_name")
+    class_key = taxon_class.casefold()
+
+    if selection_group == "Fishes":
+        if class_key == "chondrichthyes":
+            return "Cartilaginous fishes"
+        if class_key == "actinopterygii" or supercategory == "ray-finned fishes":
+            return "Ray-finned fishes"
+        if class_key in {"myxini", "petromyzontida", "cephalaspidomorphi"}:
+            return "Jawless fishes"
+        return taxon_class or "Other fishes"
+
+    if selection_group == "Invertebrates":
+        if supercategory == "insects":
+            return "Insects"
+        if supercategory == "arachnids":
+            return "Arachnids"
+        if supercategory == "mollusks":
+            return "Mollusks"
+        return "Other invertebrates"
+
+    return selection_group
+
+
 def rank_animal_species(dataset: dict[str, Any]) -> list[dict[str, Any]]:
     """Count annotations and retain all supported animal categories."""
     categories: dict[int, dict[str, Any]] = {}
@@ -97,6 +124,7 @@ def rank_animal_species(dataset: dict[str, Any]) -> list[dict[str, Any]]:
     for category_id, category in categories.items():
         if counts[category_id] == 0:
             continue
+        group = _selection_group(category) or ""
         rows.append({
             "category_id": category_id,
             "species_name": _field(category, "name"),
@@ -105,11 +133,13 @@ def rank_animal_species(dataset: dict[str, Any]) -> list[dict[str, Any]]:
             "class_name": _field(category, "class", "class_name", "taxon_class_name"),
             "order_name": _field(category, "order", "order_name", "taxon_order_name"),
             "family_name": _field(category, "family", "family_name", "taxon_family_name"),
-            "selection_group": _selection_group(category) or "",
+            "selection_group": group,
+            "diversity_group": _diversity_group(category, group),
             "image_count": counts[category_id],
         })
     return sorted(rows, key=lambda row: (
-        row["selection_group"], row["family_name"], row["species_name"].casefold()
+        row["selection_group"], row["diversity_group"],
+        row["family_name"], row["species_name"].casefold()
     ))
 
 
@@ -140,8 +170,39 @@ def _diverse_pick(candidates: list[dict[str, Any]], target: int) -> list[dict[st
     return chosen
 
 
+def _diverse_pick_by_subgroup(
+    candidates: list[dict[str, Any]], target: int
+) -> list[dict[str, Any]]:
+    """Cover available broad subgroups first, then maximize family/order diversity."""
+    if target <= 0 or not candidates:
+        return []
+
+    chosen: list[dict[str, Any]] = []
+    used_ids: set[int] = set()
+    subgroup_names = sorted({row["diversity_group"] for row in candidates})
+
+    # First pass: one species from each available subgroup, as capacity allows.
+    for subgroup in subgroup_names:
+        if len(chosen) >= target:
+            break
+        subgroup_rows = [
+            row for row in candidates
+            if row["diversity_group"] == subgroup and row["category_id"] not in used_ids
+        ]
+        picked = _diverse_pick(subgroup_rows, 1)
+        if picked:
+            chosen.extend(picked)
+            used_ids.add(picked[0]["category_id"])
+
+    # Second pass: fill remaining places with taxonomically distinct species.
+    if len(chosen) < target:
+        remaining = [row for row in candidates if row["category_id"] not in used_ids]
+        chosen.extend(_diverse_pick(remaining, target - len(chosen)))
+    return chosen
+
+
 def select_balanced_species(rows: list[dict[str, Any]], limit: int = 30) -> list[dict[str, Any]]:
-    """Select group targets while maximizing order/family diversity."""
+    """Select group targets while maximizing subgroup, order, and family diversity."""
     if limit < 1:
         raise ValueError("limit must be at least 1.")
     targets = dict(GROUP_TARGETS)
@@ -157,7 +218,10 @@ def select_balanced_species(rows: list[dict[str, Any]], limit: int = 30) -> list
             row for row in rows
             if row["selection_group"] == group and row["category_id"] not in used_ids
         ]
-        picked = _diverse_pick(candidates, target)
+        if group in {"Fishes", "Invertebrates"}:
+            picked = _diverse_pick_by_subgroup(candidates, target)
+        else:
+            picked = _diverse_pick(candidates, target)
         selected.extend(picked)
         used_ids.update(row["category_id"] for row in picked)
 
@@ -176,7 +240,8 @@ def write_species_candidates(rows: list[dict[str, Any]], output_path: Path) -> N
     output_path.parent.mkdir(parents=True, exist_ok=True)
     fields = [
         "category_id", "species_name", "common_name", "supercategory",
-        "class_name", "order_name", "family_name", "selection_group", "image_count",
+        "class_name", "order_name", "family_name", "selection_group",
+        "diversity_group", "image_count",
     ]
     with output_path.open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=fields)
@@ -208,6 +273,13 @@ def main() -> None:
     print("Selected species by group:")
     for group, count in sorted(chosen.items()):
         print(f"  {group}: {count}")
+    print("Selected fish and invertebrate subgroups:")
+    subgroup_counts = Counter(
+        row["diversity_group"] for row in selected
+        if row["selection_group"] in {"Fishes", "Invertebrates"}
+    )
+    for subgroup, count in sorted(subgroup_counts.items()):
+        print(f"  {subgroup}: {count}")
     missing_taxonomy = sum(not row["family_name"] or not row["order_name"] for row in selected)
     if missing_taxonomy:
         print(f"Note: {missing_taxonomy} selected rows lack order/family metadata; review them manually.")
