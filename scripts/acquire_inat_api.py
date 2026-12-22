@@ -1,0 +1,332 @@
+"""Acquire individually licensed iNaturalist Open Data photos.
+
+Default mode prepares a metadata manifest only. Pass --download to fetch images.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import io
+import json
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections import Counter
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+from PIL import Image, UnidentifiedImageError
+
+DEFAULT_SPECIES_CSV = Path("data/metadata/initial_30_species.csv")
+DEFAULT_MANIFEST = Path("data/metadata/inat_api_manifest.csv")
+DEFAULT_OUTPUT = Path("data/raw")
+DEFAULT_METADATA = Path("data/metadata/acquired_images.csv")
+API_BASE = "https://api.inaturalist.org/v1"
+OPEN_DATA_HOST = "inaturalist-open-data.s3.amazonaws.com"
+ALLOWED_LICENSES = {"cc0", "cc-by"}
+USER_AGENT = "wildlife-ai-student-project/1.0 (dataset acquisition; respectful low-rate requests)"
+MANIFEST_FIELDS = [
+    "category_id", "species_name", "common_name", "photo_id",
+    "observation_id", "observation_url", "image_url", "license_code",
+    "attribution", "observer_login", "observed_on",
+]
+OUTPUT_FIELDS = MANIFEST_FIELDS + ["saved_path"]
+
+
+def safe_class_dir(species_name: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._ -]+", "", species_name).strip()
+    cleaned = cleaned.replace(" ", "_")
+    if not cleaned or cleaned in {".", ".."}:
+        raise ValueError("Unsafe or empty species name: {!r}".format(species_name))
+    return cleaned
+
+
+def load_selected_species(csv_path: Path, images_per_species: int | None = None) -> list[dict[str, Any]]:
+    selected = []
+    with csv_path.open("r", newline="", encoding="utf-8-sig") as handle:
+        reader = csv.DictReader(handle)
+        required = {"species_name", "image_count"}
+        if not reader.fieldnames or not required.issubset(reader.fieldnames):
+            raise ValueError("{} must contain columns {}".format(csv_path, sorted(required)))
+        for row in reader:
+            species_name = row["species_name"].strip()
+            target = images_per_species if images_per_species is not None else int(row["image_count"] or 0)
+            if not species_name or target < 1:
+                raise ValueError("Each species needs a name and a positive image_count.")
+            selected.append({
+                "category_id": row.get("category_id", ""),
+                "species_name": species_name,
+                "common_name": row.get("common_name", ""),
+                "class_dir": safe_class_dir(species_name),
+                "target_count": target,
+            })
+    if not selected:
+        raise ValueError("No species found in {}".format(csv_path))
+    return selected
+
+
+def api_get_json(endpoint: str, params: dict[str, Any], retries: int = 4) -> dict[str, Any]:
+    query = urllib.parse.urlencode(params)
+    request = urllib.request.Request(
+        "{}/{}?{}".format(API_BASE, endpoint.lstrip("/"), query),
+        headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+    )
+    for attempt in range(retries):
+        try:
+            with urllib.request.urlopen(request, timeout=45) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            if error.code not in (429, 500, 502, 503, 504) or attempt == retries - 1:
+                raise
+            delay = min(30, 2 ** attempt)
+            print("iNaturalist API returned HTTP {}; retrying in {}s".format(error.code, delay))
+            time.sleep(delay)
+        except (urllib.error.URLError, TimeoutError):
+            if attempt == retries - 1:
+                raise
+            time.sleep(min(30, 2 ** attempt))
+    raise RuntimeError("iNaturalist API request failed after retries")
+
+
+def resolve_taxon_id(species_name: str) -> int:
+    payload = api_get_json("taxa/autocomplete", {"q": species_name, "per_page": 10})
+    exact = [
+        item for item in payload.get("results", [])
+        if item.get("name", "").casefold() == species_name.casefold()
+        and item.get("rank") == "species"
+    ]
+    if not exact:
+        raise ValueError("Could not resolve an exact species taxon for {!r}".format(species_name))
+    return int(exact[0]["id"])
+
+
+def medium_open_data_url(photo: dict[str, Any]) -> str | None:
+    """Return a medium-size URL only for photos hosted in the open-data bucket."""
+    url = photo.get("url") or ""
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname != OPEN_DATA_HOST:
+        return None
+    match = re.search(r"/(square|thumb|small|medium|large|original)\.([A-Za-z0-9]+)$", parsed.path)
+    if not match:
+        return None
+    extension = match.group(2).lower()
+    if extension not in {"jpg", "jpeg", "png"}:
+        return None
+    return parsed._replace(path=parsed.path[:match.start()] + "/medium." + extension).geturl()
+
+
+def extract_observation_candidates(
+    observations: list[dict[str, Any]],
+    species: dict[str, Any],
+    seen_photo_ids: set[int],
+    seen_observation_ids: set[int],
+) -> list[dict[str, Any]]:
+    """Choose at most one eligible image per observation."""
+    candidates = []
+    for observation in observations:
+        observation_id = int(observation.get("id", 0))
+        taxon = observation.get("taxon") or {}
+        if not observation_id or observation_id in seen_observation_ids:
+            continue
+        if taxon.get("name", "").casefold() != species["species_name"].casefold():
+            continue
+        chosen = None
+        for photo in observation.get("photos") or []:
+            photo_id = int(photo.get("id", 0))
+            license_code = (photo.get("license_code") or "").lower()
+            image_url = medium_open_data_url(photo)
+            if (
+                photo_id and photo_id not in seen_photo_ids
+                and license_code in ALLOWED_LICENSES and image_url
+            ):
+                chosen = (photo, photo_id, license_code, image_url)
+                break
+        if chosen is None:
+            continue
+        photo, photo_id, license_code, image_url = chosen
+        user = observation.get("user") or {}
+        candidates.append({
+            "category_id": species["category_id"],
+            "species_name": species["species_name"],
+            "common_name": species["common_name"],
+            "photo_id": photo_id,
+            "observation_id": observation_id,
+            "observation_url": observation.get("uri") or "https://www.inaturalist.org/observations/{}".format(observation_id),
+            "image_url": image_url,
+            "license_code": license_code,
+            "attribution": photo.get("attribution") or "",
+            "observer_login": user.get("login") or "",
+            "observed_on": observation.get("observed_on") or "",
+        })
+        seen_photo_ids.add(photo_id)
+        seen_observation_ids.add(observation_id)
+    return candidates
+
+
+def collect_manifest(
+    species_rows: list[dict[str, Any]],
+    per_page: int = 200,
+    max_pages_per_species: int = 30,
+    request_pause: float = 1.0,
+) -> list[dict[str, Any]]:
+    manifest = []
+    for index, species in enumerate(species_rows, start=1):
+        print("[{}/{}] Finding {} (target: {})".format(
+            index, len(species_rows), species["species_name"], species["target_count"]
+        ))
+        taxon_id = resolve_taxon_id(species["species_name"])
+        species_candidates = []
+        seen_photo_ids: set[int] = set()
+        seen_observation_ids: set[int] = set()
+        for page in range(1, max_pages_per_species + 1):
+            payload = api_get_json("observations", {
+                "taxon_id": taxon_id,
+                "quality_grade": "research",
+                "photos": "true",
+                "photo_license": "cc0,cc-by",
+                "per_page": per_page,
+                "page": page,
+                "order": "desc",
+                "order_by": "observed_on",
+            })
+            observations = payload.get("results", [])
+            if not observations:
+                break
+            remaining = extract_observation_candidates(
+                observations, species, seen_photo_ids, seen_observation_ids
+            )
+            species_candidates.extend(remaining)
+            if len(species_candidates) >= species["target_count"]:
+                break
+            if len(observations) < per_page:
+                break
+            time.sleep(request_pause)
+        selected = species_candidates[:species["target_count"]]
+        print("  Eligible unique observations: {} / {}".format(
+            len(selected), species["target_count"]
+        ))
+        manifest.extend(selected)
+        time.sleep(request_pause)
+    return manifest
+
+
+def write_csv(rows: list[dict[str, Any]], path: Path, fields: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def is_valid_image(content: bytes) -> bool:
+    try:
+        with Image.open(io.BytesIO(content)) as image:
+            image.verify()
+        return True
+    except (UnidentifiedImageError, OSError, ValueError):
+        return False
+
+
+def download_manifest_images(
+    manifest: list[dict[str, Any]],
+    output_dir: Path,
+    pause: float = 0.15,
+) -> list[dict[str, Any]]:
+    downloaded = []
+    for index, row in enumerate(manifest, start=1):
+        destination_dir = output_dir / safe_class_dir(row["species_name"])
+        destination_dir.mkdir(parents=True, exist_ok=True)
+        destination = destination_dir / "{}.jpg".format(row["photo_id"])
+        if destination.exists() and destination.stat().st_size > 0:
+            print("[{}/{}] Already exists: {}".format(index, len(manifest), destination))
+            saved = dict(row)
+            saved["saved_path"] = destination.as_posix()
+            downloaded.append(saved)
+            continue
+        request = urllib.request.Request(
+            row["image_url"], headers={"User-Agent": USER_AGENT}
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                content = response.read()
+        except (urllib.error.URLError, TimeoutError) as error:
+            print("Failed to download photo {}: {}".format(row["photo_id"], error))
+            continue
+        if not is_valid_image(content):
+            print("Skipped invalid image for photo {}".format(row["photo_id"]))
+            continue
+        temporary = destination.with_suffix(".jpg.part")
+        temporary.write_bytes(content)
+        temporary.replace(destination)
+        saved = dict(row)
+        saved["saved_path"] = destination.as_posix()
+        downloaded.append(saved)
+        if index % 25 == 0 or index == len(manifest):
+            print("Downloaded {}/{} images".format(index, len(manifest)))
+        time.sleep(pause)
+    return downloaded
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Prepare or download individually licensed iNaturalist Open Data photos."
+    )
+    parser.add_argument("--species-csv", type=Path, default=DEFAULT_SPECIES_CSV)
+    parser.add_argument("--manifest-output", type=Path, default=DEFAULT_MANIFEST)
+    parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--metadata-output", type=Path, default=DEFAULT_METADATA)
+    parser.add_argument("--images-per-species", type=int, default=None)
+    parser.add_argument("--max-pages-per-species", type=int, default=30)
+    parser.add_argument("--request-pause", type=float, default=1.0)
+    parser.add_argument(
+        "--download", action="store_true",
+        help="Explicitly download the individually selected CC0/CC BY photos.",
+    )
+    args = parser.parse_args()
+
+    species_rows = load_selected_species(args.species_csv, args.images_per_species)
+    print("Approved species: {}".format(len(species_rows)))
+    print("Target images: {}".format(sum(row["target_count"] for row in species_rows)))
+    print("Source: iNaturalist API + individually hosted Open Data photos (CC0 / CC BY)")
+    manifest = collect_manifest(
+        species_rows,
+        max_pages_per_species=args.max_pages_per_species,
+        request_pause=args.request_pause,
+    )
+    write_csv(manifest, args.manifest_output, MANIFEST_FIELDS)
+    counts = Counter(row["species_name"] for row in manifest)
+    print("\nCandidate manifest: {}".format(args.manifest_output))
+    print("Eligible candidates: {} / {}".format(
+        len(manifest), sum(row["target_count"] for row in species_rows)
+    ))
+    incomplete = [
+        "{} ({}/{})".format(row["species_name"], counts[row["species_name"]], row["target_count"])
+        for row in species_rows if counts[row["species_name"]] < row["target_count"]
+    ]
+    if incomplete:
+        print("WARNING: insufficient eligible observations for: " + "; ".join(incomplete))
+    if not args.download:
+        print("\nMANIFEST-ONLY MODE: no image files were downloaded.")
+        print("Review the manifest, then rerun with --download to fetch these individual images.")
+        return
+
+    downloaded = download_manifest_images(manifest, args.output_dir)
+    write_csv(downloaded, args.metadata_output, OUTPUT_FIELDS)
+    downloaded_counts = Counter(row["species_name"] for row in downloaded)
+    print("\nVerified images downloaded: {} / {}".format(len(downloaded), len(manifest)))
+    print("Image metadata: {}".format(args.metadata_output))
+    missing = [
+        "{} ({}/{})".format(row["species_name"], downloaded_counts[row["species_name"]], row["target_count"])
+        for row in species_rows if downloaded_counts[row["species_name"]] < row["target_count"]
+    ]
+    if missing:
+        print("WARNING: some species are incomplete: " + "; ".join(missing))
+        raise SystemExit(1)
+    print("All requested images were downloaded and passed basic image verification.")
+
+
+if __name__ == "__main__":
+    main()
