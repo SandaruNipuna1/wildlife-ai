@@ -28,6 +28,18 @@ streamlit run app.py
 
 Open the local URL printed by Streamlit (usually http://localhost:8501).
 
+## Dataset research and inspection
+
+Read [docs/dataset_strategy.md](docs/dataset_strategy.md) before choosing or downloading image data. Keep raw images outside Git.
+
+For an ImageFolder-style dataset under `data/raw/<class_name>/`, run:
+
+```bash
+python -m scripts.inspect_dataset --data-dir data/raw
+```
+
+The utility writes class counts, image dimensions, and corrupt-image details under `reports/data_audit/`.
+
 ## Run tests
 
 ```bash
