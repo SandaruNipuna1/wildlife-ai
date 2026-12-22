@@ -95,3 +95,62 @@ def test_image_validation():
     Image.new("RGB", (8, 8), color="green").save(buffer, format="JPEG")
     assert is_valid_image(buffer.getvalue())
     assert not is_valid_image(b"not an image")
+
+
+def test_api_get_json_retries_connection_reset(monkeypatch):
+    import io
+    import scripts.acquire_inat_api as module
+
+    calls = {"count": 0}
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b'{"results": []}'
+
+    def fake_urlopen(*args, **kwargs):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise ConnectionResetError("simulated reset")
+        return Response()
+
+    monkeypatch.setattr(module.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(module.time, "sleep", lambda _seconds: None)
+    assert module.api_get_json("observations", {}) == {"results": []}
+    assert calls["count"] == 2
+
+
+def test_collect_manifest_checkpoints_after_species(tmp_path, monkeypatch):
+    import scripts.acquire_inat_api as module
+
+    species = [{
+        "category_id": "12",
+        "species_name": "Panthera leo",
+        "common_name": "Lion",
+        "class_dir": "Panthera_leo",
+        "target_count": 1,
+    }]
+    observation = {
+        "id": 100,
+        "taxon": {"name": "Panthera leo"},
+        "uri": "https://www.inaturalist.org/observations/100",
+        "photos": [{
+            "id": 200,
+            "license_code": "cc0",
+            "url": "https://inaturalist-open-data.s3.amazonaws.com/photos/200/square.jpg",
+            "attribution": "Public domain",
+        }],
+    }
+    monkeypatch.setattr(module, "resolve_taxon_id", lambda _name: 1)
+    monkeypatch.setattr(module, "api_get_json", lambda *args, **kwargs: {"results": [observation]})
+    monkeypatch.setattr(module.time, "sleep", lambda _seconds: None)
+    checkpoint = tmp_path / "manifest.csv"
+    rows = module.collect_manifest(species, checkpoint_path=checkpoint)
+    assert len(rows) == 1
+    assert checkpoint.exists()
+    assert len(module.load_manifest(checkpoint)) == 1
