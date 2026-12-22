@@ -103,15 +103,64 @@ def api_get_json(endpoint: str, params: dict[str, Any], retries: int = 4) -> dic
 
 
 def resolve_taxon_id(species_name: str) -> int:
-    payload = api_get_json("taxa/autocomplete", {"q": species_name, "per_page": 10})
-    exact = [
-        item for item in payload.get("results", [])
+    """Resolve exact scientific names, including taxa that autocomplete omits."""
+    candidates: dict[int, dict[str, Any]] = {}
+
+    # Autocomplete is fast, but can omit taxa whose names are inactive or synonyms.
+    for active in ("true", "false"):
+        payload = api_get_json("taxa/autocomplete", {
+            "q": species_name, "per_page": 30, "is_active": active,
+        })
+        for item in payload.get("results", []):
+            if item.get("name", "").casefold() == species_name.casefold():
+                candidates[int(item["id"])] = item
+
+    # The broader taxa search is a fallback for older names and autocomplete gaps.
+    if not candidates:
+        for active in ("true", "false"):
+            payload = api_get_json("taxa", {
+                "q": species_name, "rank": "species", "per_page": 30,
+                "is_active": active,
+            })
+            for item in payload.get("results", []):
+                names = {item.get("name", "").casefold()}
+                for taxon_name in item.get("taxon_names", []):
+                    if taxon_name.get("is_valid", True):
+                        names.add((taxon_name.get("name") or "").casefold())
+                if species_name.casefold() in names and item.get("rank") == "species":
+                    candidates[int(item["id"])] = item
+
+    if not candidates:
+        raise ValueError(
+            "Could not resolve {!r} through iNaturalist active or inactive species taxa. "
+            "Check whether the selected name is a synonym or obsolete taxon.".format(species_name)
+        )
+
+    # Prefer an active exact scientific-name match; otherwise use the exact inactive taxon.
+    active_exact = [
+        item for item in candidates.values()
         if item.get("name", "").casefold() == species_name.casefold()
-        and item.get("rank") == "species"
+        and item.get("is_active", True)
     ]
-    if not exact:
-        raise ValueError("Could not resolve an exact species taxon for {!r}".format(species_name))
-    return int(exact[0]["id"])
+    exact = active_exact or [
+        item for item in candidates.values()
+        if item.get("name", "").casefold() == species_name.casefold()
+    ]
+    if exact:
+        return int(exact[0]["id"])
+
+    # If the requested name is now a synonym, use the active taxon that lists it.
+    active_synonyms = [
+        item for item in candidates.values()
+        if item.get("is_active", False)
+        and any(
+            (name.get("name") or "").casefold() == species_name.casefold()
+            for name in item.get("taxon_names", [])
+        )
+    ]
+    if active_synonyms:
+        return int(active_synonyms[0]["id"])
+    raise ValueError("No unambiguous exact species taxon found for {!r}".format(species_name))
 
 
 def medium_open_data_url(photo: dict[str, Any]) -> str | None:
@@ -201,7 +250,12 @@ def collect_manifest(
             index, len(species_rows), species["species_name"],
             species["target_count"], len(existing)
         ))
-        taxon_id = resolve_taxon_id(species["species_name"])
+        try:
+            taxon_id = resolve_taxon_id(species["species_name"])
+        except ValueError as error:
+            print("  TAXON LOOKUP WARNING: {}".format(error))
+            print("  Keeping checkpoint and continuing to the next species.")
+            continue
         species_candidates = list(existing)
         seen_photo_ids = {int(row["photo_id"]) for row in existing}
         seen_observation_ids = {int(row["observation_id"]) for row in existing}
