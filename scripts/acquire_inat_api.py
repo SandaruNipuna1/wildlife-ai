@@ -221,6 +221,15 @@ def write_csv(rows: list[dict[str, Any]], path: Path, fields: list[str]) -> None
         writer.writerows(rows)
 
 
+def load_manifest(path: Path) -> list[dict[str, Any]]:
+    required = set(MANIFEST_FIELDS)
+    with path.open("r", newline="", encoding="utf-8-sig") as handle:
+        reader = csv.DictReader(handle)
+        if not reader.fieldnames or not required.issubset(reader.fieldnames):
+            raise ValueError("{} is not a valid iNaturalist photo manifest.".format(path))
+        return list(reader)
+
+
 def is_valid_image(content: bytes) -> bool:
     try:
         with Image.open(io.BytesIO(content)) as image:
@@ -239,7 +248,10 @@ def download_manifest_images(
     for index, row in enumerate(manifest, start=1):
         destination_dir = output_dir / safe_class_dir(row["species_name"])
         destination_dir.mkdir(parents=True, exist_ok=True)
-        destination = destination_dir / "{}.jpg".format(row["photo_id"])
+        extension = Path(urlparse(row["image_url"]).path).suffix.lower()
+        if extension not in {".jpg", ".jpeg", ".png"}:
+            extension = ".jpg"
+        destination = destination_dir / "{}{}".format(row["photo_id"], extension)
         if destination.exists() and destination.stat().st_size > 0:
             print("[{}/{}] Already exists: {}".format(index, len(manifest), destination))
             saved = dict(row)
@@ -291,26 +303,36 @@ def main() -> None:
     print("Approved species: {}".format(len(species_rows)))
     print("Target images: {}".format(sum(row["target_count"] for row in species_rows)))
     print("Source: iNaturalist API + individually hosted Open Data photos (CC0 / CC BY)")
-    manifest = collect_manifest(
-        species_rows,
-        max_pages_per_species=args.max_pages_per_species,
-        request_pause=args.request_pause,
-    )
-    write_csv(manifest, args.manifest_output, MANIFEST_FIELDS)
-    counts = Counter(row["species_name"] for row in manifest)
-    print("\nCandidate manifest: {}".format(args.manifest_output))
-    print("Eligible candidates: {} / {}".format(
-        len(manifest), sum(row["target_count"] for row in species_rows)
-    ))
-    incomplete = [
-        "{} ({}/{})".format(row["species_name"], counts[row["species_name"]], row["target_count"])
-        for row in species_rows if counts[row["species_name"]] < row["target_count"]
-    ]
-    if incomplete:
-        print("WARNING: insufficient eligible observations for: " + "; ".join(incomplete))
-    if not args.download:
+
+    if args.download:
+        if not args.manifest_output.exists():
+            raise FileNotFoundError(
+                "No reviewed manifest found at {}. Run the script without --download first.".format(
+                    args.manifest_output
+                )
+            )
+        manifest = load_manifest(args.manifest_output)
+        print("Using your existing reviewed manifest: {}".format(args.manifest_output))
+    else:
+        manifest = collect_manifest(
+            species_rows,
+            max_pages_per_species=args.max_pages_per_species,
+            request_pause=args.request_pause,
+        )
+        write_csv(manifest, args.manifest_output, MANIFEST_FIELDS)
+        counts = Counter(row["species_name"] for row in manifest)
+        print("\nCandidate manifest: {}".format(args.manifest_output))
+        print("Eligible candidates: {} / {}".format(
+            len(manifest), sum(row["target_count"] for row in species_rows)
+        ))
+        incomplete = [
+            "{} ({}/{})".format(row["species_name"], counts[row["species_name"]], row["target_count"])
+            for row in species_rows if counts[row["species_name"]] < row["target_count"]
+        ]
+        if incomplete:
+            print("WARNING: insufficient eligible observations for: " + "; ".join(incomplete))
         print("\nMANIFEST-ONLY MODE: no image files were downloaded.")
-        print("Review the manifest, then rerun with --download to fetch these individual images.")
+        print("Review the manifest, then rerun with --download to fetch these exact individual images.")
         return
 
     downloaded = download_manifest_images(manifest, args.output_dir)
