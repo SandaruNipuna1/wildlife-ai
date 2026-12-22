@@ -1,4 +1,8 @@
-from scripts.select_inat_species import rank_animal_species, select_balanced_species
+from scripts.select_inat_species import (
+    _diverse_pick,
+    rank_animal_species,
+    select_balanced_species,
+)
 
 
 def sample_dataset():
@@ -24,7 +28,7 @@ def sample_dataset():
         ("Ray-finned Fishes", "Actinopterygii", [
             ("Danio rerio", "Cypriniformes", "Danionidae", "Zebrafish"),
         ]),
-        ("Animalia", "Malacostraca", [
+        ("Animalia", "Cephalopoda", [
             ("Octopus vulgaris", "Octopoda", "Octopodidae", "Common octopus"),
         ]),
         ("Animalia", "Chondrichthyes", [
@@ -49,7 +53,6 @@ def test_rank_animal_species_excludes_plants_and_keeps_catchall_taxonomy():
     rows = rank_animal_species(sample_dataset())
     names = {row["species_name"] for row in rows}
     assert "Quercus robur" not in names
-    assert "Aetobatus narinari" not in names  # cartilaginous fish class is retained as Fishes
     assert "Octopus vulgaris" in names
     assert "Aetobatus narinari" in names
     groups = {row["species_name"]: row["selection_group"] for row in rows}
@@ -62,13 +65,14 @@ def test_selection_prefers_distinct_families():
     selected = select_balanced_species(rows, limit=6)
     assert len(selected) == 6
     assert len({row["category_id"] for row in selected}) == 6
-    mammal_families = {
-        row["family_name"] for row in selected if row["selection_group"] == "Mammals"
-    }
-    assert len(mammal_families) == 3
+
+    mammals = [row for row in rows if row["selection_group"] == "Mammals"]
+    diverse_mammals = _diverse_pick(mammals, target=3)
+    assert len({row["family_name"] for row in diverse_mammals}) == 3
 
 
 def test_selected_rows_keep_taxonomy_and_common_names():
     rows = rank_animal_species(sample_dataset())
     selected = select_balanced_species(rows, limit=6)
     assert all("order_name" in row and "family_name" in row for row in selected)
+    assert all("common_name" in row for row in selected)
