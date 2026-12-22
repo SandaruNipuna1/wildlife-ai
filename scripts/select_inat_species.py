@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 NON_ANIMAL_SUPERCATEGORIES = {"plantae", "fungi"}
+EXCLUDED_COMMON_NAME_TERMS = {"mite", "tick"}
 VERTEBRATE_CLASSES = {
     "mammalia", "aves", "reptilia", "amphibia", "actinopterygii",
     "chondrichthyes", "mammal", "bird", "reptile", "amphibian",
@@ -104,11 +105,14 @@ def _diversity_group(category: dict[str, Any], selection_group: str) -> str:
 
 
 def rank_animal_species(dataset: dict[str, Any]) -> list[dict[str, Any]]:
-    """Count annotations and retain all supported animal categories."""
+    """Count annotations and retain suitable animal categories."""
     categories: dict[int, dict[str, Any]] = {}
     for category in dataset.get("categories", []):
         supercategory = _field(category, "supercategory").casefold()
         if supercategory in NON_ANIMAL_SUPERCATEGORIES:
+            continue
+        common_name = _field(category, "common_name", "commonName").casefold()
+        if any(term in common_name for term in EXCLUDED_COMMON_NAME_TERMS):
             continue
         if _selection_group(category) is None:
             continue
@@ -143,12 +147,22 @@ def rank_animal_species(dataset: dict[str, Any]) -> list[dict[str, Any]]:
     ))
 
 
-def _diverse_pick(candidates: list[dict[str, Any]], target: int) -> list[dict[str, Any]]:
-    """Prefer new families, then new orders, before taking a second species."""
+def _diverse_pick(
+    candidates: list[dict[str, Any]],
+    target: int,
+    already_selected: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Prefer new families and orders, including those not yet represented."""
     remaining = list(candidates)
     chosen: list[dict[str, Any]] = []
-    used_families: set[str] = set()
-    used_orders: set[str] = set()
+    used_families = {
+        row["family_name"].casefold()
+        for row in (already_selected or []) if row["family_name"]
+    }
+    used_orders = {
+        row["order_name"].casefold()
+        for row in (already_selected or []) if row["order_name"]
+    }
 
     while remaining and len(chosen) < target:
         def score(row: dict[str, Any]) -> tuple[int, int, int, str]:
@@ -173,7 +187,7 @@ def _diverse_pick(candidates: list[dict[str, Any]], target: int) -> list[dict[st
 def _diverse_pick_by_subgroup(
     candidates: list[dict[str, Any]], target: int
 ) -> list[dict[str, Any]]:
-    """Cover available broad subgroups first, then maximize family/order diversity."""
+    """Cover available broad subgroups, then maximize family/order diversity."""
     if target <= 0 or not candidates:
         return []
 
@@ -189,15 +203,18 @@ def _diverse_pick_by_subgroup(
             row for row in candidates
             if row["diversity_group"] == subgroup and row["category_id"] not in used_ids
         ]
-        picked = _diverse_pick(subgroup_rows, 1)
+        picked = _diverse_pick(subgroup_rows, 1, already_selected=chosen)
         if picked:
             chosen.extend(picked)
             used_ids.add(picked[0]["category_id"])
 
-    # Second pass: fill remaining places with taxonomically distinct species.
+    # Seed family/order tracking with the first-pass picks. This prevents
+    # selecting a second species from a family already represented.
     if len(chosen) < target:
         remaining = [row for row in candidates if row["category_id"] not in used_ids]
-        chosen.extend(_diverse_pick(remaining, target - len(chosen)))
+        chosen.extend(_diverse_pick(
+            remaining, target - len(chosen), already_selected=chosen
+        ))
     return chosen
 
 
@@ -229,7 +246,7 @@ def select_balanced_species(rows: list[dict[str, Any]], limit: int = 30) -> list
     # places from any other supported animal group without duplicates.
     if len(selected) < limit:
         remaining = [row for row in rows if row["category_id"] not in used_ids]
-        for row in _diverse_pick(remaining, limit - len(selected)):
+        for row in _diverse_pick(remaining, limit - len(selected), already_selected=selected):
             selected.append(row)
             used_ids.add(row["category_id"])
 
