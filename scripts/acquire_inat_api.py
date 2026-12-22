@@ -9,6 +9,8 @@ import csv
 import io
 import json
 import re
+import http.client
+import socket
 import time
 import urllib.error
 import urllib.parse
@@ -74,20 +76,29 @@ def api_get_json(endpoint: str, params: dict[str, Any], retries: int = 4) -> dic
         "{}/{}?{}".format(API_BASE, endpoint.lstrip("/"), query),
         headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
     )
+    transient_errors = (
+        urllib.error.URLError, TimeoutError, socket.timeout,
+        ConnectionResetError, ConnectionAbortedError, BrokenPipeError,
+        http.client.IncompleteRead, http.client.RemoteDisconnected,
+    )
     for attempt in range(retries):
         try:
-            with urllib.request.urlopen(request, timeout=45) as response:
+            with urllib.request.urlopen(request, timeout=60) as response:
                 return json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as error:
             if error.code not in (429, 500, 502, 503, 504) or attempt == retries - 1:
                 raise
-            delay = min(30, 2 ** attempt)
+            delay = min(45, 2 ** (attempt + 1))
             print("iNaturalist API returned HTTP {}; retrying in {}s".format(error.code, delay))
             time.sleep(delay)
-        except (urllib.error.URLError, TimeoutError):
+        except transient_errors as error:
             if attempt == retries - 1:
                 raise
-            time.sleep(min(30, 2 ** attempt))
+            delay = min(45, 2 ** (attempt + 1))
+            print("Temporary iNaturalist connection error ({}); retrying in {}s".format(
+                error.__class__.__name__, delay
+            ))
+            time.sleep(delay)
     raise RuntimeError("iNaturalist API request failed after retries")
 
 
@@ -171,16 +182,29 @@ def collect_manifest(
     per_page: int = 200,
     max_pages_per_species: int = 30,
     request_pause: float = 1.0,
+    checkpoint_path: Path | None = None,
 ) -> list[dict[str, Any]]:
-    manifest = []
+    # Save after every species so a network interruption does not discard earlier work.
+    manifest = load_manifest(checkpoint_path) if checkpoint_path and checkpoint_path.exists() else []
     for index, species in enumerate(species_rows, start=1):
-        print("[{}/{}] Finding {} (target: {})".format(
-            index, len(species_rows), species["species_name"], species["target_count"]
+        existing = [
+            row for row in manifest
+            if row.get("species_name") == species["species_name"]
+        ]
+        if len(existing) >= species["target_count"]:
+            print("[{}/{}] Already have {} for {}; skipping.".format(
+                index, len(species_rows), len(existing), species["species_name"]
+            ))
+            continue
+
+        print("[{}/{}] Finding {} (target: {}, already saved: {})".format(
+            index, len(species_rows), species["species_name"],
+            species["target_count"], len(existing)
         ))
         taxon_id = resolve_taxon_id(species["species_name"])
-        species_candidates = []
-        seen_photo_ids: set[int] = set()
-        seen_observation_ids: set[int] = set()
+        species_candidates = list(existing)
+        seen_photo_ids = {int(row["photo_id"]) for row in existing}
+        seen_observation_ids = {int(row["observation_id"]) for row in existing}
         for page in range(1, max_pages_per_species + 1):
             payload = api_get_json("observations", {
                 "taxon_id": taxon_id,
@@ -205,10 +229,16 @@ def collect_manifest(
                 break
             time.sleep(request_pause)
         selected = species_candidates[:species["target_count"]]
+        manifest = [
+            row for row in manifest
+            if row.get("species_name") != species["species_name"]
+        ] + selected
         print("  Eligible unique observations: {} / {}".format(
             len(selected), species["target_count"]
         ))
-        manifest.extend(selected)
+        if checkpoint_path:
+            write_csv(manifest, checkpoint_path, MANIFEST_FIELDS)
+            print("  Checkpoint saved: {}".format(checkpoint_path))
         time.sleep(request_pause)
     return manifest
 
@@ -318,6 +348,7 @@ def main() -> None:
             species_rows,
             max_pages_per_species=args.max_pages_per_species,
             request_pause=args.request_pause,
+            checkpoint_path=args.manifest_output,
         )
         write_csv(manifest, args.manifest_output, MANIFEST_FIELDS)
         counts = Counter(row["species_name"] for row in manifest)
