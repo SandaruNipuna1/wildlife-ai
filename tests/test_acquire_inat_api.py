@@ -154,3 +154,48 @@ def test_collect_manifest_checkpoints_after_species(tmp_path, monkeypatch):
     assert len(rows) == 1
     assert checkpoint.exists()
     assert len(module.load_manifest(checkpoint)) == 1
+
+
+def test_resolve_taxon_id_falls_back_to_inactive_taxa(monkeypatch):
+    import scripts.acquire_inat_api as module
+
+    calls = []
+
+    def fake_api(endpoint, params):
+        calls.append((endpoint, params))
+        if endpoint == "taxa/autocomplete":
+            return {"results": []}
+        if params.get("is_active") == "false":
+            return {"results": [{
+                "id": 9876,
+                "name": "Acanthis cabaret",
+                "rank": "species",
+                "is_active": False,
+                "taxon_names": [],
+            }]}
+        return {"results": []}
+
+    monkeypatch.setattr(module, "api_get_json", fake_api)
+    assert module.resolve_taxon_id("Acanthis cabaret") == 9876
+    assert any(endpoint == "taxa" for endpoint, _ in calls)
+
+
+def test_resolve_taxon_id_uses_active_synonym_match(monkeypatch):
+    import scripts.acquire_inat_api as module
+
+    def fake_api(endpoint, params):
+        if endpoint == "taxa/autocomplete":
+            return {"results": []}
+        return {"results": [{
+            "id": 4321,
+            "name": "Acanthis flammea",
+            "rank": "species",
+            "is_active": True,
+            "taxon_names": [{
+                "name": "Acanthis cabaret",
+                "is_valid": True,
+            }],
+        }]}
+
+    monkeypatch.setattr(module, "api_get_json", fake_api)
+    assert module.resolve_taxon_id("Acanthis cabaret") == 4321
