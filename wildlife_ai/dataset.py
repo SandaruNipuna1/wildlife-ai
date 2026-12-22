@@ -57,9 +57,12 @@ def build_split_manifest(
 
         rng.shuffle(images)
         count = len(images)
-        train_end = max(1, int(count * train_ratio))
-        val_end = max(train_end + 1, int(count * (train_ratio + val_ratio)))
-        val_end = min(val_end, count - 1)
+        # Reserve at least one image for validation and test, even for tiny classes.
+        train_end = max(1, min(count - 2, int(count * train_ratio)))
+        val_end = max(
+            train_end + 1,
+            min(count - 1, int(count * (train_ratio + val_ratio))),
+        )
 
         assignments = (
             [("train", path) for path in images[:train_end]]
