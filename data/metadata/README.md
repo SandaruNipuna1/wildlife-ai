@@ -20,7 +20,7 @@ Keep the approved 30-species CSV at data/metadata/initial_30_species.csv, then r
 
     python -m scripts.acquire_inat_api
 
-This contacts the public iNaturalist API, resolves each scientific name, and prepares data/metadata/inat_api_manifest.csv. It selects research-grade observations, exact species matches, at most one photo per observation, and up to the requested image_count per species. It does not download image files.
+This contacts the public iNaturalist API, resolves each scientific name, and prepares data/metadata/inat_api_manifest.csv. It selects research-grade observations, exact species matches, at most one photo per observation, and up to the requested image_count per species. It does not download image files. The script retries temporary network failures and checkpoints the manifest after each completed species, so a later interruption does not discard earlier species results. Rerun the same command to continue; species already at their target are skipped.
 
 If a species has fewer eligible observations, the script reports the shortfall rather than silently substituting another species. Review the generated manifest before proceeding.
 
