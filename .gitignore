@@ -10,6 +10,10 @@ venv/
 .streamlit/secrets.toml
 data/raw/
 data/processed/
+data/external/
+data/metadata/*.csv
+data/metadata/*.json
+reports/
 models/*.pth
 models/*.pt
 .ipynb_checkpoints/
