@@ -2,64 +2,51 @@
 
 ## Goal
 
-Build a reproducible, legally responsible image-classification dataset for a global wildlife explorer. We will begin with a manageable pilot, validate the training pipeline, and expand only after the data and evaluation process is reliable.
+Build a reproducible, legally responsible image-classification dataset for a global wildlife explorer. The first training experiment will use 30 animal species selected from iNaturalist 2021 Mini.
 
-## Candidate sources
-
-### 1. iNaturalist 2021 — preferred broad-coverage source
+## Chosen source: iNaturalist 2021 Mini
 
 - Official competition page: https://github.com/visipedia/inat_comp/tree/master/2021
 - Dataset documentation: https://www.tensorflow.org/datasets/catalog/i_naturalist2021
-- The 2021 release covers 10,000 species. The full training split contains approximately 2.7 million images; the mini training split contains approximately 500,000 images across the same 10,000 species.
-- This is broad and diverse, but the full dataset is far too large for our first local experiment. We should select a documented subset after inspecting the available metadata and image-level licensing.
-- Do not assume that every photograph has identical reuse permissions. Preserve attribution and licence metadata, check the applicable terms, and do not redistribute source images through this repository.
+- The mini training split contains 50 examples per species across 10,000 species (500,000 images).
+- The mini image archive is approximately 42 GB; its annotation archive is approximately 45 MB. We therefore use metadata-first discovery and do not download the image archive at this stage.
+- The full training set and mini set overlap; do not combine them as independent observations.
 
-### 2. CUB-200-2011 — optional fine-grained bird benchmark
+## Initial 30-class selection
 
-- Official dataset page: https://www.vision.caltech.edu/datasets/cub_200_2011/
-- Paper and record: https://authors.library.caltech.edu/records/cvm3y-5hh21
-- Contains 11,788 images across 200 bird species, with bounding boxes, part locations, and attribute annotations.
-- The official page states that image use is restricted to non-commercial research and educational purposes because the dataset maintainers do not own the image copyrights.
-- This is useful for a bird-specific benchmark, not a complete global wildlife dataset.
+Run scripts/select_inat_species.py against the mini annotations archive. It filters categories to the Animalia supercategory, counts annotations by species, and writes the 30 most represented species to a CSV candidate manifest.
 
-## Recommended project approach
+This creates a practical first training cohort. It is not a scientifically balanced sample of global biodiversity. Review the candidates for useful coverage across mammals, birds, reptiles, amphibians, fish, and invertebrates where possible. If the shortlist is dominated by one group, revise the selection deliberately and document why.
 
-1. Start with a small, documented subset of iNaturalist or another source whose image licences are suitable for the intended use.
-2. Keep source images outside Git under `data/raw/`.
-3. Keep metadata, class mappings, split manifests, and audit reports reproducible.
-4. Split data by image identity and, where metadata permits, by observation or photographer to reduce near-duplicate leakage.
-5. Preserve a held-out test set. Do not use it to tune training decisions.
-6. Record source URL, access date, dataset version, licence, attribution, and any filtering applied.
-7. Evaluate class imbalance and per-class metrics; overall accuracy alone is insufficient.
+## Metadata-first command
 
-## Local folder format
+Download the official train_mini.json.tar.gz annotation archive from the competition page and save it locally under data/external/. Then run:
 
-The first inspection utility expects:
+    python -m scripts.select_inat_species --annotations data/external/train_mini.json.tar.gz --output data/metadata/initial_30_species.csv --limit 30
 
-```text
-data/
-└── raw/
-    ├── african_elephant/
-    │   ├── image_001.jpg
-    │   └── image_002.jpg
-    ├── bengal_tiger/
-    │   └── image_003.jpg
-    └── giant_panda/
-        └── image_004.jpg
-```
+The tool also accepts an extracted train_mini.json file. It does not download images or send data to GitHub.
 
-Use stable, filesystem-safe class directory names. A later data-preparation step will create train, validation, and test manifests without changing the original files.
+## Image acquisition decision
 
-## Inspect a local dataset
+Do not download the 42 GB mini image archive automatically. First inspect and approve the 30-class candidate manifest, confirm the applicable dataset terms, and decide whether local disk and network budgets are suitable. A later selective extraction stage can extract only chosen class folders from a locally available archive.
 
-After placing permitted images in the folder structure:
+## Licensing and attribution
 
-```bash
-python -m scripts.inspect_dataset --data-dir data/raw
-```
+- The dataset release has its own terms of use; review the official competition page before use.
+- iNaturalist photos may have different individual licences. The platform's default licence is not a guarantee that every photo is reusable for every purpose.
+- Preserve image-level licence, creator attribution, observation URL, and source identifier whenever available.
+- Do not redistribute source images through this GitHub repository.
+- CUB-200-2011 is an optional bird benchmark only; its official page restricts image use to non-commercial research and educational purposes.
 
-The script writes JSON and CSV summaries under `reports/data_audit/`. These reports are generated locally and should be reviewed before committing. Do not commit private, restricted, or unnecessarily identifying metadata.
+## Existing local data workflow
 
-## Important limitation
+The image audit and split-manifest tools expect class folders under data/raw/, with one folder per species. After permitted images are acquired:
 
-A dataset's availability does not automatically grant permission to redistribute its images or use them commercially. Review the dataset terms and image-level licences before downloading, training, deploying, or sharing derived assets.
+    python -m scripts.inspect_dataset --data-dir data/raw
+    python -m scripts.create_split_manifest --data-dir data/raw
+
+Splits are reproducible and stratified by class. For stronger evaluation, deduplicate near-identical images and, where metadata permits, keep related observations or photographers within a single split.
+
+## Responsible use
+
+A model prediction is not a reliable basis for wildlife handling or conservation decisions. Avoid publishing precise locations of threatened wildlife. Record sources and the date checked for conservation information.
