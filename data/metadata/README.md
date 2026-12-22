@@ -14,7 +14,7 @@ After downloading the annotation archive to an ignored local location, run:
 
     python -m scripts.select_inat_species --annotations data/external/train_mini.json.tar.gz --output data/metadata/initial_30_species.csv --limit 30
 
-The generated CSV ranks species in the Animalia supercategory by training annotation count. Review the candidate list before treating it as the final 30-class taxonomy. Frequency ranking is a practical starting point, not a biodiversity-balanced selection.
+The tool filters to the Animalia supercategory and writes up to 30 candidates. Since the mini dataset provides 50 training examples per species, image counts will generally tie; species names provide a deterministic tie-breaker. This is not an ecological ranking. Review the list and approve a diverse set of 30 classes before downloading images.
 
 The CSV is generated locally and is not committed by default. The repository contains no downloaded source images.
 
