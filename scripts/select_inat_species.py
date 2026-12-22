@@ -1,4 +1,4 @@
-"""Select a taxonomically balanced animal shortlist from iNaturalist 2021 Mini."""
+"""Select a taxonomically diverse animal shortlist from iNaturalist 2021 Mini."""
 from __future__ import annotations
 
 import argparse
@@ -10,14 +10,18 @@ from pathlib import Path
 from typing import Any
 
 NON_ANIMAL_SUPERCATEGORIES = {"plantae", "fungi"}
+VERTEBRATE_CLASSES = {
+    "mammalia", "aves", "reptilia", "amphibia", "actinopterygii",
+    "chondrichthyes", "mammal", "bird", "reptile", "amphibian",
+}
 GROUP_TARGETS = {
     "Mammals": 8,
     "Birds": 7,
     "Reptiles": 5,
     "Amphibians": 3,
-    "Ray-finned fishes": 4,
+    "Fishes": 4,
+    "Invertebrates": 3,
 }
-INVERTEBRATE_GROUPS = {"Animalia", "Insects", "Arachnids", "Mollusks"}
 
 
 def load_inat_json(path: Path) -> dict[str, Any]:
@@ -35,14 +39,53 @@ def load_inat_json(path: Path) -> dict[str, Any]:
         return json.load(file)
 
 
+def _field(category: dict[str, Any], *names: str) -> str:
+    for name in names:
+        value = category.get(name)
+        if value is not None and str(value).strip():
+            return str(value).strip()
+    return ""
+
+
+def _selection_group(category: dict[str, Any]) -> str | None:
+    """Use taxonomic class where available; supercategory is a safe fallback."""
+    supercategory = _field(category, "supercategory").casefold()
+    taxon_class = _field(category, "class", "class_name", "taxon_class_name").casefold()
+
+    if supercategory == "mammals" or taxon_class in {"mammalia", "mammal"}:
+        return "Mammals"
+    if supercategory == "birds" or taxon_class in {"aves", "bird"}:
+        return "Birds"
+    if supercategory == "reptiles" or taxon_class in {"reptilia", "reptile"}:
+        return "Reptiles"
+    if supercategory == "amphibians" or taxon_class in {"amphibia", "amphibian"}:
+        return "Amphibians"
+    if supercategory == "ray-finned fishes" or taxon_class in {
+        "actinopterygii", "chondrichthyes", "myxini", "petromyzontida",
+        "cephalaspidomorphi", "fish", "fishes",
+    }:
+        return "Fishes"
+    if supercategory in {"insects", "arachnids", "mollusks"}:
+        return "Invertebrates"
+
+    # "Animalia" is a catch-all, not an invertebrate taxon. Only classify it
+    # as an invertebrate when the category provides a non-vertebrate class.
+    if supercategory == "animalia" and taxon_class:
+        if taxon_class not in VERTEBRATE_CLASSES:
+            return "Invertebrates"
+    return None
+
+
 def rank_animal_species(dataset: dict[str, Any]) -> list[dict[str, Any]]:
-    """Count annotated images across animal supercategories, excluding plants and fungi."""
-    categories = {}
-    for item in dataset.get("categories", []):
-        supercategory = str(item.get("supercategory", "")).strip()
-        if supercategory.casefold() in NON_ANIMAL_SUPERCATEGORIES:
+    """Count annotations and retain all supported animal categories."""
+    categories: dict[int, dict[str, Any]] = {}
+    for category in dataset.get("categories", []):
+        supercategory = _field(category, "supercategory").casefold()
+        if supercategory in NON_ANIMAL_SUPERCATEGORIES:
             continue
-        categories[int(item["id"])] = item
+        if _selection_group(category) is None:
+            continue
+        categories[int(category["id"])] = category
 
     counts: Counter[int] = Counter()
     for annotation in dataset.get("annotations", []):
@@ -56,63 +99,85 @@ def rank_animal_species(dataset: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         rows.append({
             "category_id": category_id,
-            "species_name": str(category.get("name", "")).strip(),
-            "supercategory": str(category.get("supercategory", "")).strip(),
+            "species_name": _field(category, "name"),
+            "common_name": _field(category, "common_name", "commonName"),
+            "supercategory": _field(category, "supercategory"),
+            "class_name": _field(category, "class", "class_name", "taxon_class_name"),
+            "order_name": _field(category, "order", "order_name", "taxon_order_name"),
+            "family_name": _field(category, "family", "family_name", "taxon_family_name"),
+            "selection_group": _selection_group(category) or "",
             "image_count": counts[category_id],
         })
     return sorted(rows, key=lambda row: (
-        row["supercategory"].casefold(), -row["image_count"], row["species_name"].casefold()
+        row["selection_group"], row["family_name"], row["species_name"].casefold()
     ))
 
 
+def _diverse_pick(candidates: list[dict[str, Any]], target: int) -> list[dict[str, Any]]:
+    """Prefer new families, then new orders, before taking a second species."""
+    remaining = list(candidates)
+    chosen: list[dict[str, Any]] = []
+    used_families: set[str] = set()
+    used_orders: set[str] = set()
+
+    while remaining and len(chosen) < target:
+        def score(row: dict[str, Any]) -> tuple[int, int, int, str]:
+            family = row["family_name"].casefold()
+            order = row["order_name"].casefold()
+            return (
+                0 if family and family not in used_families else 1,
+                0 if order and order not in used_orders else 1,
+                0 if row["common_name"] else 1,
+                row["species_name"].casefold(),
+            )
+        remaining.sort(key=score)
+        row = remaining.pop(0)
+        chosen.append(row)
+        if row["family_name"]:
+            used_families.add(row["family_name"].casefold())
+        if row["order_name"]:
+            used_orders.add(row["order_name"].casefold())
+    return chosen
+
+
 def select_balanced_species(rows: list[dict[str, Any]], limit: int = 30) -> list[dict[str, Any]]:
-    """Apply transparent group targets; fill any unavailable slots from remaining groups."""
+    """Select group targets while maximizing order/family diversity."""
     if limit < 1:
         raise ValueError("limit must be at least 1.")
-    buckets: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for row in rows:
-        buckets[row["supercategory"]].append(row)
-    for group in buckets:
-        buckets[group].sort(key=lambda row: (row["species_name"].casefold(), row["category_id"]))
-
     targets = dict(GROUP_TARGETS)
     if limit != 30:
-        # Scale the intended 30-class mix proportionally for previews and tests.
         targets = {key: round(value * limit / 30) for key, value in GROUP_TARGETS.items()}
-    targets["Invertebrates"] = max(0, limit - sum(targets.values()))
+        difference = limit - sum(targets.values())
+        targets["Invertebrates"] += difference
 
     selected: list[dict[str, Any]] = []
     used_ids: set[int] = set()
     for group, target in targets.items():
-        # Supercategory labels in the annotation file use title case; normalize
-        # them so that the published targets match the source metadata.
-        normalized = {key.casefold(): key for key in buckets}
-        if group == "Ray-finned fishes":
-            source_groups = [normalized.get("ray-finned fishes", group)]
-        elif group == "Invertebrates":
-            source_groups = [normalized[key.casefold()] for key in sorted(INVERTEBRATE_GROUPS) if key.casefold() in normalized]
-        else:
-            source_groups = [normalized.get(group.casefold(), group)]
-        candidates = [row for source in source_groups for row in buckets.get(source, [])]
-        for row in candidates:
-            if len([r for r in selected if r.get("selection_group") == group]) >= target:
-                break
-            if row["category_id"] not in used_ids:
-                selected.append({**row, "selection_group": group})
-                used_ids.add(row["category_id"])
+        candidates = [
+            row for row in rows
+            if row["selection_group"] == group and row["category_id"] not in used_ids
+        ]
+        picked = _diverse_pick(candidates, target)
+        selected.extend(picked)
+        used_ids.update(row["category_id"] for row in picked)
 
+    # If the source lacks enough classes in a target group, fill remaining
+    # places from any other supported animal group without duplicates.
     if len(selected) < limit:
         remaining = [row for row in rows if row["category_id"] not in used_ids]
-        for row in remaining:
-            selected.append({**row, "selection_group": "Additional animal"})
-            if len(selected) == limit:
-                break
+        for row in _diverse_pick(remaining, limit - len(selected)):
+            selected.append(row)
+            used_ids.add(row["category_id"])
+
     return selected[:limit]
 
 
 def write_species_candidates(rows: list[dict[str, Any]], output_path: Path) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    fields = ["category_id", "species_name", "supercategory", "selection_group", "image_count"]
+    fields = [
+        "category_id", "species_name", "common_name", "supercategory",
+        "class_name", "order_name", "family_name", "selection_group", "image_count",
+    ]
     with output_path.open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=fields)
         writer.writeheader()
@@ -121,7 +186,7 @@ def write_species_candidates(rows: list[dict[str, Any]], output_path: Path) -> N
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Select a balanced 30-species animal shortlist from iNaturalist 2021 Mini."
+        description="Select a taxonomically diverse 30-species animal shortlist from iNaturalist 2021 Mini."
     )
     parser.add_argument("--annotations", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=Path("data/metadata/initial_30_species.csv"))
@@ -133,17 +198,20 @@ def main() -> None:
     selected = select_balanced_species(candidates, args.limit)
     write_species_candidates(selected, args.output)
 
-    by_group = Counter(row["supercategory"] for row in candidates)
-    selected_groups = Counter(row["selection_group"] for row in selected)
-    print(f"Animal species found: {len(candidates)}")
-    print("Available species by dataset supercategory:")
-    for group, count in sorted(by_group.items()):
+    available = Counter(row["selection_group"] for row in candidates)
+    chosen = Counter(row["selection_group"] for row in selected)
+    print(f"Eligible animal species found: {len(candidates)}")
+    print("Available species by group:")
+    for group, count in sorted(available.items()):
         print(f"  {group}: {count}")
     print(f"Species selected: {len(selected)}")
-    print("Selection targets:")
-    for group, count in sorted(selected_groups.items()):
+    print("Selected species by group:")
+    for group, count in sorted(chosen.items()):
         print(f"  {group}: {count}")
-    print(f"Candidate manifest: {args.output}")
+    missing_taxonomy = sum(not row["family_name"] or not row["order_name"] for row in selected)
+    if missing_taxonomy:
+        print(f"Note: {missing_taxonomy} selected rows lack order/family metadata; review them manually.")
+    print(f"Manifest written to: {args.output}")
 
 
 if __name__ == "__main__":
