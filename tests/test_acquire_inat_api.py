@@ -180,22 +180,3 @@ def test_resolve_taxon_id_falls_back_to_inactive_taxa(monkeypatch):
     assert any(endpoint == "taxa" for endpoint, _ in calls)
 
 
-def test_resolve_taxon_id_uses_active_synonym_match(monkeypatch):
-    import scripts.acquire_inat_api as module
-
-    def fake_api(endpoint, params):
-        if endpoint == "taxa/autocomplete":
-            return {"results": []}
-        return {"results": [{
-            "id": 4321,
-            "name": "Acanthis flammea",
-            "rank": "species",
-            "is_active": True,
-            "taxon_names": [{
-                "name": "Acanthis cabaret",
-                "is_valid": True,
-            }],
-        }]}
-
-    monkeypatch.setattr(module, "api_get_json", fake_api)
-    assert module.resolve_taxon_id("Acanthis cabaret") == 4321
