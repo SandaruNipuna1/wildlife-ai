@@ -84,7 +84,15 @@ def select_balanced_species(rows: list[dict[str, Any]], limit: int = 30) -> list
     selected: list[dict[str, Any]] = []
     used_ids: set[int] = set()
     for group, target in targets.items():
-        source_groups = [group] if group != "Invertebrates" else sorted(INVERTEBRATE_GROUPS)
+        # Supercategory labels in the annotation file use title case; normalize
+        # them so that the published targets match the source metadata.
+        normalized = {key.casefold(): key for key in buckets}
+        if group == "Ray-finned fishes":
+            source_groups = [normalized.get("ray-finned fishes", group)]
+        elif group == "Invertebrates":
+            source_groups = [normalized[key.casefold()] for key in sorted(INVERTEBRATE_GROUPS) if key.casefold() in normalized]
+        else:
+            source_groups = [normalized.get(group.casefold(), group)]
         candidates = [row for source in source_groups for row in buckets.get(source, [])]
         for row in candidates:
             if len([r for r in selected if r.get("selection_group") == group]) >= target:
