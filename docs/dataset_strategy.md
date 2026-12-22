@@ -12,20 +12,21 @@ Build a reproducible, legally responsible image-classification dataset for a glo
 - The mini image archive is approximately 42 GB; its annotation archive is approximately 45 MB. We use metadata-first discovery and do not download the image archive at this stage.
 - The full training set and mini set overlap; do not combine them as independent observations.
 
-## Taxonomy-aware selection
+## Curated first-model selection
 
-The annotation categories include taxonomic metadata such as class, order, family, and common name. The selector uses these fields to avoid choosing many near-identical species from one family or order, and to cover major fish and invertebrate subgroups where the source metadata allows it.
+The first 30 classes are a practical prototype, not a representative sample of global biodiversity. The selector uses the iNaturalist category taxonomy to improve variety and avoid classes that are unusually difficult to photograph consistently for an initial image-classification experiment.
 
-The selection process:
-1. Excludes Plantae and Fungi.
-2. Assigns vertebrates using their taxonomic class, including cartilaginous fish (sharks and rays) as fish even when the dataset supercategory is Animalia.
-3. Assigns insects, arachnids, mollusks, and other non-vertebrate Animalia categories to invertebrates only when their taxonomy supports that classification.
-4. Applies provisional targets: 8 mammals, 7 birds, 5 reptiles, 3 amphibians, 4 fishes, and 3 invertebrates.
-5. For fish and invertebrates, first selects across available broad subgroups (for example, ray-finned and cartilaginous fishes; insects, arachnids, and mollusks), then fills remaining places using family/order diversity.
-6. For other groups, prefers a new family, then a new order, before selecting another species from an already represented family.
-7. Writes scientific name, common name, supercategory, class, order, family, selection group, diversity subgroup, and image count to the CSV for human review.
+Selection rules:
+1. Exclude Plantae and Fungi.
+2. Assign vertebrates using taxonomic class, including cartilaginous fish (sharks and rays) as fish even when the dataset supercategory is Animalia.
+3. Assign insects, arachnids, mollusks, and other non-vertebrate Animalia categories to invertebrates only when their taxonomy supports that classification.
+4. Exclude common-name categories containing "mite" or "tick" from this first visual-classification prototype. These tiny arthropods can be considered in a specialist model later.
+5. Apply provisional targets: 8 mammals, 7 birds, 5 reptiles, 3 amphibians, 4 fishes, and 3 invertebrates.
+6. For fish and invertebrates, select across available broad subgroups first (for example, ray-finned and cartilaginous fishes; insects, arachnids, and mollusks), then fill remaining places while preferring unrepresented families and orders.
+7. For other groups, prefer a new family, then a new order, before selecting another species from an already represented family.
+8. Save scientific name, common name, supercategory, class, order, family, selection group, diversity subgroup, and image count for human review.
 
-The group targets are project design choices, not a claim that the dataset is balanced or representative of biodiversity. Subgroup coverage depends on eligible examples in the annotation file. Some source categories may not contain full taxonomy fields; the script reports missing order/family metadata for manual review.
+The selection logic tracks families and orders across both the subgroup-coverage pass and the remaining fill pass. This prevents a subgroup's first selected family from being selected again immediately when other families are available. Subgroup coverage depends on eligible examples in the annotation file; it is not guaranteed that every fish subgroup will appear in a small sample.
 
 ## Metadata-first command
 
