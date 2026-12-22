@@ -2,41 +2,53 @@
 
 This folder is for small, reproducible metadata files only. Do not commit raw photographs or large dataset archives.
 
-## iNaturalist 2021 Mini
+## Preferred acquisition source: iNaturalist Open Data
 
-- Official competition page: https://github.com/visipedia/inat_comp/tree/master/2021
-- Annotation archive: https://ml-inat-competition-datasets.s3.amazonaws.com/2021/train_mini.json.tar.gz
-- Image archive: https://ml-inat-competition-datasets.s3.amazonaws.com/2021/train_mini.tar.gz
+The preferred first-prototype acquisition path is the iNaturalist API plus its Open Data S3 photo bucket:
 
-Start with the annotation archive (approximately 45 MB) to inspect classes and taxonomy:
+- Open Data documentation: https://github.com/inaturalist/inaturalist-open-data
+- AWS Open Data registry: https://registry.opendata.aws/inaturalist-open-data/
+- API documentation: https://api.inaturalist.org/v1/docs/
+- Photo files are individually addressable by photo ID. The Open Data bucket offers medium images (maximum 500 px) and other sizes.
+- The photo URL host inaturalist-open-data.s3.amazonaws.com identifies photos shared under open licenses. The API also returns per-photo license and attribution metadata.
 
-    python -m scripts.select_inat_species --annotations data/external/train_mini.json.tar.gz --output data/metadata/initial_30_species.csv --limit 30
+This avoids streaming the approximately 42 GB iNaturalist 2021 Mini image archive. It does not mean every iNaturalist photo is reusable: this pipeline deliberately accepts only CC0 and CC BY photos, skips photos hosted on static.inaturalist.org, and stores attribution and source-observation information. CC BY still requires attribution. Review the individual photo page and applicable license before any reuse or redistribution.
 
-## Selective image acquisition
+## Prepare a candidate manifest (no image files downloaded)
 
-The image archive is one gzip-compressed tar file, not a set of independently downloadable per-species files. The metadata contains archive paths and image IDs, not individual public image URLs. Therefore, extracting only 1,500 images still requires streaming through the archive and may transfer up to approximately 42 GB. The acquisition script does not save the compressed archive to disk; it writes only the selected, verified images.
+Keep the approved 30-species CSV at data/metadata/initial_30_species.csv, then run:
 
-First run a no-network dry run:
+    python -m scripts.acquire_inat_api
 
-    python -m scripts.acquire_inat_images
+This contacts the public iNaturalist API, resolves each scientific name, and prepares data/metadata/inat_api_manifest.csv. It selects research-grade observations, exact species matches, at most one photo per observation, and up to the requested image_count per species. It does not download image files.
 
-This reads the local annotation archive and approved species CSV, checks the requested image count, and prints the transfer warning. It does not make a network request or download images.
+If a species has fewer eligible observations, the script reports the shortfall rather than silently substituting another species. Review the generated manifest before proceeding.
 
-Only after reviewing and accepting the bandwidth cost, run:
+## Download the selected images
 
-    python -m scripts.acquire_inat_images --confirm-full-archive-download
+After reviewing the candidate manifest and confirming the intended use is compatible with the recorded licenses, run:
 
-Optional paths can be supplied with --annotations, --species-csv, --output-dir, and --metadata-output. The default output is data/raw/<species_name>/ and the image-level metadata is written to data/metadata/acquired_images.csv.
+    python -m scripts.acquire_inat_api --download
 
-The script preserves the dataset's license code, rights holder, observation date, image ID, and archive filename. It deliberately does not copy precise latitude/longitude into the local acquisition manifest. It verifies each extracted image and stops reading the archive once all requested images are found. The archive is streamed, not stored locally. The raw images and generated CSV are ignored by Git.
+Images are downloaded individually at medium size to data/raw/<species_name>/. This is a series of individual photo requests, not a 42 GB archive transfer. The script verifies each image and writes data/metadata/acquired_images.csv.
+
+Optional controls:
+
+    python -m scripts.acquire_inat_api --images-per-species 20
+    python -m scripts.acquire_inat_api --max-pages-per-species 50
+    python -m scripts.acquire_inat_api --request-pause 1.5
+
+The manifest records photo ID, observation ID and URL, source image URL, license code, attribution, observer login, and observation date. It deliberately omits precise coordinates. The script chooses no more than one image per observation to reduce near-duplicate images from the same observation.
+
+The previous iNaturalist 2021 Mini archive-based script remains available for reproducibility, but its image archive requires streaming a large compressed tarball and is not the recommended acquisition route.
 
 ## Licensing and attribution
 
-- Review the dataset release terms on the official competition page before downloading or using the images.
-- iNaturalist photos may have different individual licences. Dataset availability is not a blanket reuse permission.
-- Preserve image-level licence code, creator attribution, observation date, and source identifier.
-- Do not redistribute source images through this GitHub repository.
-- The numeric license code is preserved as provided by the dataset; do not interpret it as permission without checking the corresponding licence and dataset terms.
+- iNaturalist Open Data includes photos under different open licenses; each photo's license applies individually.
+- This script currently accepts only CC0 and CC BY, not CC BY-NC, CC BY-SA, or unlicensed photos.
+- CC BY requires appropriate attribution. Preserve the photographer attribution and link to the observation.
+- Do not redistribute source photographs through this GitHub repository.
+- Dataset availability is not blanket permission for every use. Check licenses before using images in public demos, model releases, or other downstream distributions.
 
 ## After acquisition
 
