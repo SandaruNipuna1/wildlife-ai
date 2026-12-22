@@ -1,0 +1,97 @@
+import io
+
+from PIL import Image
+
+from scripts.acquire_inat_api import (
+    extract_observation_candidates,
+    is_valid_image,
+    load_selected_species,
+    medium_open_data_url,
+    safe_class_dir,
+)
+
+
+def test_load_selected_species_and_override(tmp_path):
+    path = tmp_path / "species.csv"
+    path.write_text(
+        "category_id,species_name,common_name,image_count\n"
+        "12,Panthera leo,Lion,50\n",
+        encoding="utf-8",
+    )
+    selected = load_selected_species(path)
+    assert selected[0]["target_count"] == 50
+    assert selected[0]["class_dir"] == "Panthera_leo"
+    assert load_selected_species(path, 10)[0]["target_count"] == 10
+
+
+def test_safe_class_dir():
+    assert safe_class_dir("Panthera leo") == "Panthera_leo"
+
+
+def test_medium_url_only_accepts_open_data_host():
+    photo = {
+        "url": "https://inaturalist-open-data.s3.amazonaws.com/photos/123/square.jpg"
+    }
+    assert medium_open_data_url(photo) == (
+        "https://inaturalist-open-data.s3.amazonaws.com/photos/123/medium.jpg"
+    )
+    assert medium_open_data_url({
+        "url": "https://static.inaturalist.org/photos/123/square.jpg"
+    }) is None
+
+
+def test_candidates_keep_only_cc0_ccby_and_one_per_observation():
+    species = {
+        "category_id": "12", "species_name": "Panthera leo",
+        "common_name": "Lion",
+    }
+    observations = [
+        {
+            "id": 1, "taxon": {"name": "Panthera leo"},
+            "uri": "https://www.inaturalist.org/observations/1",
+            "user": {"login": "observer"},
+            "observed_on": "2024-01-01",
+            "photos": [
+                {
+                    "id": 10, "license_code": "cc-by-nc",
+                    "url": "https://inaturalist-open-data.s3.amazonaws.com/photos/10/square.jpg",
+                },
+                {
+                    "id": 11, "license_code": "cc-by",
+                    "url": "https://inaturalist-open-data.s3.amazonaws.com/photos/11/square.jpg",
+                    "attribution": "© observer (CC BY)",
+                },
+                {
+                    "id": 12, "license_code": "cc0",
+                    "url": "https://inaturalist-open-data.s3.amazonaws.com/photos/12/square.jpg",
+                },
+            ],
+        },
+        {
+            "id": 2, "taxon": {"name": "Panthera leo"},
+            "photos": [{
+                "id": 11, "license_code": "cc0",
+                "url": "https://inaturalist-open-data.s3.amazonaws.com/photos/11/square.jpg",
+            }],
+        },
+        {
+            "id": 3, "taxon": {"name": "Panthera tigris"},
+            "photos": [{
+                "id": 13, "license_code": "cc0",
+                "url": "https://inaturalist-open-data.s3.amazonaws.com/photos/13/square.jpg",
+            }],
+        },
+    ]
+    rows = extract_observation_candidates(observations, species, set(), set())
+    assert len(rows) == 1
+    assert rows[0]["photo_id"] == 11
+    assert rows[0]["license_code"] == "cc-by"
+    assert rows[0]["observer_login"] == "observer"
+    assert rows[0]["image_url"].endswith("/11/medium.jpg")
+
+
+def test_image_validation():
+    buffer = io.BytesIO()
+    Image.new("RGB", (8, 8), color="green").save(buffer, format="JPEG")
+    assert is_valid_image(buffer.getvalue())
+    assert not is_valid_image(b"not an image")
