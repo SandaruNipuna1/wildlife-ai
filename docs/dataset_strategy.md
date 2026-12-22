@@ -12,11 +12,13 @@ Build a reproducible, legally responsible image-classification dataset for a glo
 - The mini image archive is approximately 42 GB; its annotation archive is approximately 45 MB. We therefore use metadata-first discovery and do not download the image archive at this stage.
 - The full training set and mini set overlap; do not combine them as independent observations.
 
-## Initial 30-class selection
+## Initial 30-class candidate selection
 
-Run scripts/select_inat_species.py against the mini annotations archive. It filters categories to the Animalia supercategory, counts annotations by species, and writes the 30 most represented species to a CSV candidate manifest.
+Run scripts/select_inat_species.py against the mini annotations archive. It filters categories to the Animalia supercategory, counts annotations by species, and writes up to 30 candidates to a CSV.
 
-This creates a practical first training cohort. It is not a scientifically balanced sample of global biodiversity. Review the candidates for useful coverage across mammals, birds, reptiles, amphibians, fish, and invertebrates where possible. If the shortlist is dominated by one group, revise the selection deliberately and document why.
+Important: because the mini release is designed to provide 50 training examples per species, image counts will usually tie. The script uses species-name ordering as a deterministic tie-breaker; this is not an ecological ranking or a recommendation that the first 30 names are the best project classes.
+
+Treat the CSV as a candidate list. Review the available species and deliberately approve a diverse set of 30, aiming for useful representation across mammals, birds, reptiles, amphibians, fish, and invertebrates where the source permits. The approved class manifest should be reviewed before image acquisition.
 
 ## Metadata-first command
 
@@ -24,7 +26,7 @@ Download the official train_mini.json.tar.gz annotation archive from the competi
 
     python -m scripts.select_inat_species --annotations data/external/train_mini.json.tar.gz --output data/metadata/initial_30_species.csv --limit 30
 
-The tool also accepts an extracted train_mini.json file. It does not download images or send data to GitHub.
+The tool also accepts an extracted train_mini.json file. It does not download images or send data to GitHub. Generated CSVs and local archives are ignored by Git.
 
 ## Image acquisition decision
 
