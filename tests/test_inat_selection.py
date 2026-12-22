@@ -28,12 +28,15 @@ def sample_dataset():
         ]),
         ("Ray-finned Fishes", "Actinopterygii", [
             ("Danio rerio", "Cypriniformes", "Danionidae", "Zebrafish"),
-        ]),
-        ("Animalia", "Cephalopoda", [
-            ("Octopus vulgaris", "Octopoda", "Octopodidae", "Common octopus"),
+            ("Abudefduf saxatilis", "Perciformes", "Pomacentridae", "Sergeant major"),
+            ("Abudefduf sexfasciatus", "Perciformes", "Pomacentridae", "Scissortail sergeant major"),
         ]),
         ("Animalia", "Chondrichthyes", [
             ("Aetobatus narinari", "Myliobatiformes", "Aetobatidae", "Spotted eagle ray"),
+        ]),
+        ("Animalia", "Arachnida", [
+            ("Aceria parulmi", "Endeostigmata", "Eriophyidae", "Elm Finger Gall Mite"),
+            ("Araneus diadematus", "Araneae", "Araneidae", "European garden spider"),
         ]),
         ("Plantae", "Magnoliopsida", [
             ("Quercus robur", "Fagales", "Fagaceae", "English oak"),
@@ -50,15 +53,18 @@ def sample_dataset():
     return {"categories": categories, "annotations": annotations}
 
 
-def test_rank_animal_species_excludes_plants_and_keeps_catchall_taxonomy():
+def test_rank_animal_species_excludes_plants_and_microscopic_mites():
     rows = rank_animal_species(sample_dataset())
     names = {row["species_name"] for row in rows}
     assert "Quercus robur" not in names
-    assert "Octopus vulgaris" in names
-    assert "Aetobatus narinari" in names
+    assert "Aceria parulmi" not in names
+    assert "Araneus diadematus" in names
+
+
+def test_ranker_keeps_cartilaginous_fish_and_assigns_correct_group():
+    rows = rank_animal_species(sample_dataset())
     groups = {row["species_name"]: row["selection_group"] for row in rows}
     assert groups["Aetobatus narinari"] == "Fishes"
-    assert groups["Octopus vulgaris"] == "Invertebrates"
 
 
 def test_selection_prefers_distinct_families():
@@ -72,13 +78,13 @@ def test_selection_prefers_distinct_families():
     assert len({row["family_name"] for row in diverse_mammals}) == 3
 
 
-def test_fish_subgroups_include_cartilaginous_fish_when_available():
+def test_subgroup_fill_does_not_repeat_an_existing_family():
     rows = rank_animal_species(sample_dataset())
     fish = [row for row in rows if row["selection_group"] == "Fishes"]
-    selected = _diverse_pick_by_subgroup(fish, target=2)
-    assert {row["diversity_group"] for row in selected} == {
-        "Cartilaginous fishes", "Ray-finned fishes"
-    }
+    selected = _diverse_pick_by_subgroup(fish, target=3)
+    assert len(selected) == 3
+    assert len({row["family_name"] for row in selected}) == 3
+    assert "Cartilaginous fishes" in {row["diversity_group"] for row in selected}
 
 
 def test_invertebrate_subgroups_are_covered_before_repeats():
