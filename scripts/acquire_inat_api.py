@@ -133,7 +133,7 @@ def resolve_taxon_id(species_name: str) -> int:
     if not candidates:
         raise ValueError(
             "Could not resolve {!r} through iNaturalist active or inactive species taxa. "
-            "Check whether the selected name is a synonym or obsolete taxon.".format(species_name)
+            "Check whether the selected name is an obsolete taxon or synonym; synonyms need manual review before substitution.".format(species_name)
         )
 
     # Prefer an active exact scientific-name match; otherwise use the exact inactive taxon.
@@ -148,18 +148,6 @@ def resolve_taxon_id(species_name: str) -> int:
     ]
     if exact:
         return int(exact[0]["id"])
-
-    # If the requested name is now a synonym, use the active taxon that lists it.
-    active_synonyms = [
-        item for item in candidates.values()
-        if item.get("is_active", False)
-        and any(
-            (name.get("name") or "").casefold() == species_name.casefold()
-            for name in item.get("taxon_names", [])
-        )
-    ]
-    if active_synonyms:
-        return int(active_synonyms[0]["id"])
     raise ValueError("No unambiguous exact species taxon found for {!r}".format(species_name))
 
 
