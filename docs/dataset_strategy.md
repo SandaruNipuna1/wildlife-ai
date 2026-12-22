@@ -14,17 +14,18 @@ Build a reproducible, legally responsible image-classification dataset for a glo
 
 ## Taxonomy-aware selection
 
-The annotation categories include taxonomic metadata such as class, order, family, and common name. The selector uses these fields when present to avoid choosing many near-identical species from one family or order.
+The annotation categories include taxonomic metadata such as class, order, family, and common name. The selector uses these fields to avoid choosing many near-identical species from one family or order, and to cover major fish and invertebrate subgroups where the source metadata allows it.
 
 The selection process:
 1. Excludes Plantae and Fungi.
-2. Assigns vertebrates using their taxonomic class, including cartilaginous fish as fish even when the dataset supercategory is Animalia.
+2. Assigns vertebrates using their taxonomic class, including cartilaginous fish (sharks and rays) as fish even when the dataset supercategory is Animalia.
 3. Assigns insects, arachnids, mollusks, and other non-vertebrate Animalia categories to invertebrates only when their taxonomy supports that classification.
 4. Applies provisional targets: 8 mammals, 7 birds, 5 reptiles, 3 amphibians, 4 fishes, and 3 invertebrates.
-5. Within each group, prefers a new family, then a new order, before selecting another species from an already represented family.
-6. Writes scientific name, common name, supercategory, class, order, family, group, and image count to the CSV for human review.
+5. For fish and invertebrates, first selects across available broad subgroups (for example, ray-finned and cartilaginous fishes; insects, arachnids, and mollusks), then fills remaining places using family/order diversity.
+6. For other groups, prefers a new family, then a new order, before selecting another species from an already represented family.
+7. Writes scientific name, common name, supercategory, class, order, family, selection group, diversity subgroup, and image count to the CSV for human review.
 
-The group targets are project design choices, not a claim that the dataset is balanced or representative of biodiversity. Some source categories may not contain full taxonomy fields; the script reports missing order/family metadata for manual review.
+The group targets are project design choices, not a claim that the dataset is balanced or representative of biodiversity. Subgroup coverage depends on eligible examples in the annotation file. Some source categories may not contain full taxonomy fields; the script reports missing order/family metadata for manual review.
 
 ## Metadata-first command
 
