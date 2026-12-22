@@ -12,25 +12,19 @@ Build a reproducible, legally responsible image-classification dataset for a glo
 - The mini image archive is approximately 42 GB; its annotation archive is approximately 45 MB. We use metadata-first discovery and do not download the image archive at this stage.
 - The full training set and mini set overlap; do not combine them as independent observations.
 
-## Correct taxonomic filtering
+## Taxonomy-aware selection
 
-The dataset does not use one single supercategory label for all animals. It includes separate labels such as Mammals, Birds, Reptiles, Amphibians, Ray-finned fishes, Insects, Arachnids, Mollusks, and Animalia (other animals). Plants and fungi are separate supercategories.
+The annotation categories include taxonomic metadata such as class, order, family, and common name. The selector uses these fields when present to avoid choosing many near-identical species from one family or order.
 
-The first selector version filtered only the literal label Animalia. That returned just the 142-species "other Animalia" group and accidentally excluded the major animal groups. The current selector excludes Plantae and Fungi, then includes the remaining animal supercategories.
+The selection process:
+1. Excludes Plantae and Fungi.
+2. Assigns vertebrates using their taxonomic class, including cartilaginous fish as fish even when the dataset supercategory is Animalia.
+3. Assigns insects, arachnids, mollusks, and other non-vertebrate Animalia categories to invertebrates only when their taxonomy supports that classification.
+4. Applies provisional targets: 8 mammals, 7 birds, 5 reptiles, 3 amphibians, 4 fishes, and 3 invertebrates.
+5. Within each group, prefers a new family, then a new order, before selecting another species from an already represented family.
+6. Writes scientific name, common name, supercategory, class, order, family, group, and image count to the CSV for human review.
 
-## Initial 30-class selection targets
-
-The selector uses transparent provisional targets:
-- Mammals: 8
-- Birds: 7
-- Reptiles: 5
-- Amphibians: 3
-- Ray-finned fishes: 4
-- Invertebrates: 3
-
-Invertebrates are drawn from the dataset's Animalia, Insects, Arachnids, and Mollusks supercategories. If a group does not have enough available categories, remaining slots are filled from other eligible animal groups. The CSV records both the original dataset supercategory and the selection group.
-
-These targets are a first-pass project design, not a claim that the dataset is balanced or representative of biodiversity. Review the actual species names before acquiring images.
+The group targets are project design choices, not a claim that the dataset is balanced or representative of biodiversity. Some source categories may not contain full taxonomy fields; the script reports missing order/family metadata for manual review.
 
 ## Metadata-first command
 
@@ -38,11 +32,11 @@ Download the official train_mini.json.tar.gz annotation archive and save it loca
 
     python -m scripts.select_inat_species --annotations data/external/train_mini.json.tar.gz --output data/metadata/initial_30_species.csv --limit 30
 
-The script reports the available species by supercategory and the selected group counts. It does not download images or send data to GitHub. Generated CSVs and local archives are ignored by Git.
+The script does not download images or send data to GitHub. Generated CSVs and local archives are ignored by Git.
 
 ## Image acquisition decision
 
-Do not download the 42 GB mini image archive automatically. First inspect and approve the 30-class manifest, confirm the applicable dataset terms, and decide whether local disk and network budgets are suitable. A later selective extraction stage can extract only chosen class folders from a locally available archive.
+Do not download the 42 GB mini image archive automatically. First inspect and approve the 30-class manifest, confirm the applicable dataset terms, and decide whether local disk and network budgets are suitable. The later acquisition step should extract only approved class folders from a locally available archive and preserve source attribution and licence metadata.
 
 ## Licensing and attribution
 
