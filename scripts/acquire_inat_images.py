@@ -33,7 +33,7 @@ DEFAULT_METADATA = Path("data/metadata/acquired_images.csv")
 def _safe_class_dir(species_name: str) -> str:
     """Convert a scientific name into a safe, readable folder name."""
     cleaned = re.sub(r"[^A-Za-z0-9._ -]+", "", species_name).strip()
-    cleaned = re.sub(r"\\s+", "_", cleaned)
+    cleaned = cleaned.replace(" ", "_")
     if not cleaned or cleaned in {".", ".."}:
         raise ValueError(f"Unsafe or empty species name: {species_name!r}")
     return cleaned
