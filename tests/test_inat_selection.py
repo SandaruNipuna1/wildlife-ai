@@ -1,41 +1,42 @@
-import json
-import tarfile
-
-from scripts.select_inat_species import load_inat_json, rank_animal_species, write_species_candidates
+from scripts.select_inat_species import rank_animal_species, select_balanced_species
 
 
 def sample_dataset():
-    return {
-        "categories": [
-            {"id": 1, "name": "Panthera leo", "supercategory": "Animalia"},
-            {"id": 2, "name": "Ailuropoda melanoleuca", "supercategory": "Animalia"},
-            {"id": 3, "name": "Oak", "supercategory": "Plantae"},
-        ],
-        "annotations": [
-            {"category_id": 1}, {"category_id": 1},
-            {"category_id": 2}, {"category_id": 3},
-        ],
-    }
+    categories = []
+    annotations = []
+    next_id = 1
+    for group, names in {
+        "Mammals": ["Panthera leo", "Ailuropoda melanoleuca"],
+        "Birds": ["Aquila chrysaetos", "Corvus corax"],
+        "Reptiles": ["Iguana iguana"],
+        "Amphibians": ["Rana temporaria"],
+        "Ray-finned fishes": ["Danio rerio"],
+        "Mollusks": ["Octopus vulgaris"],
+        "Insects": ["Danaus plexippus"],
+        "Arachnids": ["Araneus diadematus"],
+        "Animalia": ["Actinia equina"],
+        "Plantae": ["Quercus robur"],
+        "Fungi": ["Amanita muscaria"],
+    }.items():
+        for name in names:
+            categories.append({"id": next_id, "name": name, "supercategory": group})
+            annotations.append({"category_id": next_id})
+            next_id += 1
+    return {"categories": categories, "annotations": annotations}
 
 
-def test_rank_animal_species_excludes_non_animals_and_sorts_by_count():
+def test_rank_animal_species_includes_animal_groups_and_excludes_plants_fungi():
     rows = rank_animal_species(sample_dataset())
-    assert [row["species_name"] for row in rows] == ["Panthera leo", "Ailuropoda melanoleuca"]
-    assert rows[0]["image_count"] == 2
+    groups = {row["supercategory"] for row in rows}
+    assert "Mammals" in groups
+    assert "Birds" in groups
+    assert "Animalia" in groups
+    assert "Plantae" not in groups
+    assert "Fungi" not in groups
 
 
-def test_write_species_candidates_limits_and_writes_csv(tmp_path):
-    output = tmp_path / "species.csv"
-    selected = write_species_candidates(rank_animal_species(sample_dataset()), output, 1)
-    assert len(selected) == 1
-    assert "Panthera leo" in output.read_text(encoding="utf-8")
-
-
-def test_load_inat_json_from_tar_gz(tmp_path):
-    source = tmp_path / "annotations.json"
-    source.write_text(json.dumps(sample_dataset()), encoding="utf-8")
-    archive_path = tmp_path / "annotations.tar.gz"
-    with tarfile.open(archive_path, "w:gz") as archive:
-        archive.add(source, arcname="train_mini.json")
-    loaded = load_inat_json(archive_path)
-    assert len(loaded["categories"]) == 3
+def test_select_balanced_species_respects_available_classes():
+    rows = rank_animal_species(sample_dataset())
+    selected = select_balanced_species(rows, limit=6)
+    assert len(selected) == 6
+    assert len({row["category_id"] for row in selected}) == 6
