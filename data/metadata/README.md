@@ -2,25 +2,24 @@
 
 This folder is for small, reproducible metadata files only. Do not commit raw photographs or large dataset archives.
 
-## iNaturalist 2021 Mini: metadata-first workflow
+## iNaturalist 2021 Mini
 
-The mini image archive is approximately 42 GB, so do not download it just to discover which species it contains. Start with the much smaller annotations archive from the official iNaturalist 2021 competition release.
+The mini image archive is approximately 42 GB. Start with the annotation archive (approximately 45 MB) to inspect classes and taxonomy before downloading images.
 
 Official source: https://github.com/visipedia/inat_comp/tree/master/2021
 
-Official mini annotation archive: https://ml-inat-competition-datasets.s3.amazonaws.com/2021/train_mini.json.tar.gz
+Annotation archive: https://ml-inat-competition-datasets.s3.amazonaws.com/2021/train_mini.json.tar.gz
 
-After downloading the annotation archive to an ignored local location, run:
+Run:
 
     python -m scripts.select_inat_species --annotations data/external/train_mini.json.tar.gz --output data/metadata/initial_30_species.csv --limit 30
 
-The tool filters to the Animalia supercategory and writes up to 30 candidates. Since the mini dataset provides 50 training examples per species, image counts will generally tie; species names provide a deterministic tie-breaker. This is not an ecological ranking. Review the list and approve a diverse set of 30 classes before downloading images.
+The selector uses taxonomic class, order, family, and common name fields when available. It aims for a varied mix of mammals, birds, reptiles, amphibians, fishes, and invertebrates, and prefers distinct families and orders within each group. Inspect the generated CSV; it is a candidate list for human approval, not an automatic final taxonomy.
 
-The CSV is generated locally and is not committed by default. The repository contains no downloaded source images.
+The output is generated locally and ignored by Git. Do not commit dataset archives or source images.
 
 ## Licensing and attribution
 
-The iNaturalist 2021 competition dataset has its own terms of use. Individual iNaturalist photographs can also have different licences. Do not infer image-level reuse rights from the dataset name. Before training or redistribution, verify the applicable dataset terms and each image's licence. Keep source metadata and attribution records alongside locally acquired images.
+The iNaturalist 2021 competition dataset has its own terms of use. Individual photographs can have different licences. Do not infer image-level reuse rights from the dataset name. Before training or redistribution, verify the applicable dataset terms and each image's licence. Preserve attribution, licence, and source identifiers for every acquired image.
 
-Official iNaturalist guidance on checking a photo's licence and attribution:
-https://help.inaturalist.org/en/support/solutions/articles/151000233085-how-to-download-a-photo-from-inaturalist
+Official guidance: https://help.inaturalist.org/en/support/solutions/articles/151000233085-how-to-download-a-photo-from-inaturalist
