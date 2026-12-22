@@ -1,5 +1,6 @@
 from scripts.select_inat_species import (
     _diverse_pick,
+    _diverse_pick_by_subgroup,
     rank_animal_species,
     select_balanced_species,
 )
@@ -71,8 +72,35 @@ def test_selection_prefers_distinct_families():
     assert len({row["family_name"] for row in diverse_mammals}) == 3
 
 
+def test_fish_subgroups_include_cartilaginous_fish_when_available():
+    rows = rank_animal_species(sample_dataset())
+    fish = [row for row in rows if row["selection_group"] == "Fishes"]
+    selected = _diverse_pick_by_subgroup(fish, target=2)
+    assert {row["diversity_group"] for row in selected} == {
+        "Cartilaginous fishes", "Ray-finned fishes"
+    }
+
+
+def test_invertebrate_subgroups_are_covered_before_repeats():
+    candidates = [
+        {"category_id": 1, "species_name": "Butterfly A", "common_name": "Butterfly A",
+         "family_name": "F1", "order_name": "O1", "diversity_group": "Insects"},
+        {"category_id": 2, "species_name": "Spider A", "common_name": "Spider A",
+         "family_name": "F2", "order_name": "O2", "diversity_group": "Arachnids"},
+        {"category_id": 3, "species_name": "Octopus A", "common_name": "Octopus A",
+         "family_name": "F3", "order_name": "O3", "diversity_group": "Mollusks"},
+        {"category_id": 4, "species_name": "Butterfly B", "common_name": "Butterfly B",
+         "family_name": "F4", "order_name": "O4", "diversity_group": "Insects"},
+    ]
+    selected = _diverse_pick_by_subgroup(candidates, target=3)
+    assert {row["diversity_group"] for row in selected} == {
+        "Insects", "Arachnids", "Mollusks"
+    }
+
+
 def test_selected_rows_keep_taxonomy_and_common_names():
     rows = rank_animal_species(sample_dataset())
     selected = select_balanced_species(rows, limit=6)
     assert all("order_name" in row and "family_name" in row for row in selected)
     assert all("common_name" in row for row in selected)
+    assert all("diversity_group" in row for row in selected)
