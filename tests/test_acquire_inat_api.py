@@ -208,3 +208,34 @@ def test_download_image_bytes_retries_connection_reset_during_read(monkeypatch):
     monkeypatch.setattr(module.time, "sleep", lambda _seconds: None)
     assert module.download_image_bytes("https://example.org/image.jpg") == b"image-bytes"
     assert calls["count"] == 2
+
+
+def test_download_manifest_images_reuses_only_valid_existing_files(tmp_path, monkeypatch):
+    import scripts.acquire_inat_api as module
+    from PIL import Image
+
+    species_dir = tmp_path / "Panthera_leo"
+    species_dir.mkdir()
+    valid_path = species_dir / "10.jpg"
+    Image.new("RGB", (8, 8), color="green").save(valid_path, format="JPEG")
+    invalid_path = species_dir / "11.jpg"
+    invalid_path.write_bytes(b"not an image")
+
+    calls = []
+    def fake_download(url, **kwargs):
+        calls.append(url)
+        buffer = io.BytesIO()
+        Image.new("RGB", (8, 8), color="blue").save(buffer, format="JPEG")
+        return buffer.getvalue()
+
+    monkeypatch.setattr(module, "download_image_bytes", fake_download)
+    monkeypatch.setattr(module.time, "sleep", lambda _seconds: None)
+    rows = [
+        {"species_name":"Panthera leo","photo_id":"10","image_url":"https://example.org/10.jpg"},
+        {"species_name":"Panthera leo","photo_id":"11","image_url":"https://example.org/11.jpg"},
+    ]
+    saved = module.download_manifest_images(rows, tmp_path, pause=0)
+    assert len(saved) == 2
+    assert calls == ["https://example.org/11.jpg"]
+    assert module.is_valid_image(valid_path.read_bytes())
+    assert module.is_valid_image(invalid_path.read_bytes()) is False
