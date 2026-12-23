@@ -1,0 +1,4 @@
+# Install after activating the dedicated ML environment:
+-r requirements.txt
+torch>=2.6,<3.0
+torchvision>=0.21,<1.0
