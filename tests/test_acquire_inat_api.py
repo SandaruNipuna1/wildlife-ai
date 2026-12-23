@@ -238,4 +238,5 @@ def test_download_manifest_images_reuses_only_valid_existing_files(tmp_path, mon
     assert len(saved) == 2
     assert calls == ["https://example.org/11.jpg"]
     assert module.is_valid_image(valid_path.read_bytes())
-    assert module.is_valid_image(invalid_path.read_bytes()) is False
+    assert module.is_valid_image(invalid_path.read_bytes())
+    assert invalid_path.read_bytes() != b"not an image"
