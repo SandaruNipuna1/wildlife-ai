@@ -13,7 +13,8 @@ Wildlife AI is an educational portfolio project exploring animal image classific
 - Starter wildlife catalogue with common and scientific names
 - Search across animal names, habitats, and diets
 - Dataset audit and reproducible train/validation/test split utilities
-- Taxonomically balanced iNaturalist 2021 Mini selector for 30 animal classes
+- Taxonomically balanced iNaturalist species selection and licensed-photo acquisition workflow
+- Metadata-only final manifest builder for 30 classes and 1,500 eligible photo candidates
 
 ## Run locally
 
@@ -24,25 +25,27 @@ Wildlife AI is an educational portfolio project exploring animal image classific
 
 ## Dataset preparation
 
-We selected iNaturalist 2021 Mini as the initial broad-coverage source. The image archive is about 42 GB, so the pipeline starts with the much smaller annotation archive.
+The first dataset experiment targets 30 animal species with a balanced group distribution: 8 mammals, 7 birds, 5 reptiles, 3 amphibians, 4 fishes, and 3 invertebrates. Read `data/metadata/README.md` and `docs/dataset_strategy.md` before acquiring photos.
 
-The species selector includes all animal supercategories while excluding plants and fungi. It applies provisional targets across mammals, birds, reptiles, amphibians, fish, and invertebrates. Read data/metadata/README.md and docs/dataset_strategy.md before acquiring images.
+The selection workflow uses the iNaturalist 2021 Mini annotation archive for taxonomy metadata, then checks photo availability through the iNaturalist API and Open Data bucket. It does not require downloading the 42 GB image archive.
 
-After downloading the official annotation archive locally:
+After generating the original and reserve species lists and their metadata-only manifests, build the final reviewed selection:
 
-    python -m scripts.select_inat_species --annotations data/external/train_mini.json.tar.gz --output data/metadata/initial_30_species.csv --limit 30
+    python -m scripts.build_final_manifest
 
-For an ImageFolder-style dataset under data/raw/<class_name>/:
+This creates `data/metadata/final_30_species.csv` and `data/metadata/final_inat_api_manifest.csv`. It does not download photos. Review the manifest and licensing metadata before downloading:
 
-    python -m scripts.inspect_dataset --data-dir data/raw
-    python -m scripts.create_split_manifest --data-dir data/raw
-    pytest
+    python -m scripts.acquire_inat_api --species-csv data/metadata/final_30_species.csv --manifest-output data/metadata/final_inat_api_manifest.csv --download
 
-Do not commit raw images or dataset archives to Git.
+Do not commit raw photos or dataset archives to Git. Preserve attribution for CC BY images.
+
+## Run tests
+
+    python -m pytest
 
 ## Roadmap
 
-1. Select and document 30 initial animal classes
+1. Finalize and document the 30 animal classes
 2. Acquire permitted images while preserving attribution and licence metadata
 3. Audit image quality, class balance, and data leakage
 4. Train and evaluate a transfer-learning classifier with PyTorch
