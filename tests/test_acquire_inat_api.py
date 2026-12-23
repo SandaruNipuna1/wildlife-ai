@@ -180,3 +180,31 @@ def test_resolve_taxon_id_falls_back_to_inactive_taxa(monkeypatch):
     assert any(endpoint == "taxa" for endpoint, _ in calls)
 
 
+
+
+
+def test_download_image_bytes_retries_connection_reset_during_read(monkeypatch):
+    import scripts.acquire_inat_api as module
+
+    calls = {"count": 0}
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                raise ConnectionResetError("simulated reset while reading image")
+            return b"image-bytes"
+
+    def fake_urlopen(*args, **kwargs):
+        return Response()
+
+    monkeypatch.setattr(module.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(module.time, "sleep", lambda _seconds: None)
+    assert module.download_image_bytes("https://example.org/image.jpg") == b"image-bytes"
+    assert calls["count"] == 2
