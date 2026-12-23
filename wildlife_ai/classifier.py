@@ -4,10 +4,16 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-import torch
 from PIL import Image
-from torchvision import transforms
-from torchvision.models import efficientnet_b0
+
+try:
+    import torch
+    from torchvision import transforms
+    from torchvision.models import efficientnet_b0
+except ImportError:  # Keep the lightweight Streamlit environment usable.
+    torch = None
+    transforms = None
+    efficientnet_b0 = None
 
 DEFAULT_CHECKPOINT = Path(__file__).resolve().parents[1] / "models" / "wildlife_efficientnet_b0.pth"
 IMAGE_SIZE = 224
@@ -15,7 +21,7 @@ IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
 
 
-def _device() -> torch.device:
+def _device():
     if torch.backends.mps.is_available():
         return torch.device("mps")
     if torch.cuda.is_available():
@@ -43,9 +49,17 @@ def _load_model(checkpoint_path: str, device_name: str):
 
 
 def predict_species(image: Image.Image, checkpoint_path: str | Path = DEFAULT_CHECKPOINT) -> dict:
-    """Predict one of the trained wildlife classes, or report that no model exists."""
+    """Predict one of the trained wildlife classes, or report why inference is unavailable."""
     if not isinstance(image, Image.Image):
         raise TypeError("image must be a PIL Image")
+
+    if torch is None or efficientnet_b0 is None:
+        return {
+            "label": "ML dependencies not installed",
+            "confidence": 0.0,
+            "mode": "unavailable",
+            "note": "Install the optional ML dependencies from requirements-ml.txt to enable model inference.",
+        }
 
     checkpoint = Path(checkpoint_path)
     if not checkpoint.is_file():
@@ -53,7 +67,7 @@ def predict_species(image: Image.Image, checkpoint_path: str | Path = DEFAULT_CH
             "label": "Model not trained yet",
             "confidence": 0.0,
             "mode": "unavailable",
-            "note": "No trained model checkpoint was found. Run the training script first.",
+            "note": "No trained model checkpoint was found. Run python -m scripts.train first.",
         }
 
     device = _device()
