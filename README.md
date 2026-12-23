@@ -4,7 +4,7 @@
 
 Wildlife AI is an educational portfolio project exploring animal image classification, wildlife knowledge retrieval, habitat information, and conservation context.
 
-> **Project status:** Initial Streamlit application scaffold. The image identification page currently uses an explicitly labelled placeholder response. It is not a trained classifier.
+> **Project status:** Dataset acquisition and initial audit are complete. The image-identification interface supports loading a trained EfficientNet-B0 checkpoint; a checkpoint must be trained locally before real predictions are available.
 
 ## Current features
 
@@ -14,30 +14,66 @@ Wildlife AI is an educational portfolio project exploring animal image classific
 - Search across animal names, habitats, and diets
 - Dataset audit and reproducible train/validation/test split utilities
 - Taxonomically balanced iNaturalist species selection and licensed-photo acquisition workflow
-- Metadata-only final manifest builder for 30 classes and 1,500 eligible photo candidates
+- EfficientNet-B0 transfer-learning training and evaluation pipeline
+- Apple Silicon MPS, CUDA, and CPU device selection
 
-## Run locally
+## Run the application
+
+Create and activate the lightweight application environment:
 
     python3 -m venv .venv
     source .venv/bin/activate
-    pip install -r requirements.txt
+    python -m pip install -r requirements.txt
     streamlit run app.py
+
+The application reports that the model is unavailable until a trained checkpoint exists at models/wildlife_efficientnet_b0.pth.
 
 ## Dataset preparation
 
-The first dataset experiment targets 30 animal species with a balanced group distribution: 8 mammals, 7 birds, 5 reptiles, 3 amphibians, 4 fishes, and 3 invertebrates. Read `data/metadata/README.md` and `docs/dataset_strategy.md` before acquiring photos.
+The first dataset experiment contains 30 animal species with a balanced group distribution: 8 mammals, 7 birds, 5 reptiles, 3 amphibians, 4 fishes, and 3 invertebrates.
 
-The selection workflow uses the iNaturalist 2021 Mini annotation archive for taxonomy metadata, then checks photo availability through the iNaturalist API and Open Data bucket. It does not require downloading the 42 GB image archive.
+The selected image dataset contains 1,500 iNaturalist photos: 50 per species. The acquisition workflow accepts CC0 and CC BY photos and preserves attribution metadata. CC BY requires attribution. Review each photo licence before reuse or redistribution.
 
-After generating the original and reserve species lists and their metadata-only manifests, build the final reviewed selection:
+Raw photos, processed manifests, metadata exports, and trained model weights are intentionally excluded from Git. Follow data/metadata/README.md and docs/dataset_strategy.md for the acquisition workflow.
 
-    python -m scripts.build_final_manifest
+Audit images and create the split manifest:
 
-This creates `data/metadata/final_30_species.csv` and `data/metadata/final_inat_api_manifest.csv`. It does not download photos. Review the manifest and licensing metadata before downloading:
+    python -m scripts.inspect_dataset --data-dir data/raw
+    python -m scripts.create_split_manifest --data-dir data/raw
 
-    python -m scripts.acquire_inat_api --species-csv data/metadata/final_30_species.csv --manifest-output data/metadata/final_inat_api_manifest.csv --download
+The current split contains 1,050 training, 210 validation, and 240 test images, with 35/7/8 images per class.
 
-Do not commit raw photos or dataset archives to Git. Preserve attribution for CC BY images.
+## Train the classifier
+
+Use the separate Python 3.12 ML environment:
+
+    python3.12 -m venv .venv-ml
+    source .venv-ml/bin/activate
+    python -m pip install --upgrade pip
+    python -m pip install -r requirements-ml.txt
+
+Run training from the repository root:
+
+    python -m scripts.train
+
+Useful options:
+
+    python -m scripts.train --epochs 20 --batch-size 16
+    python -m scripts.train --device mps
+    python -m scripts.train --no-pretrained
+
+By default, training uses ImageNet-pretrained EfficientNet-B0 weights, 224×224 inputs, AdamW, validation-based early stopping, and the best validation-accuracy checkpoint. Torchvision downloads the pretrained weights on the first run. Use --no-pretrained to avoid that download.
+
+Training writes:
+
+- models/wildlife_efficientnet_b0.pth — checkpoint used by the app
+- models/wildlife_efficientnet_b0.metrics.json — epoch history and test metrics
+
+These files are local and ignored by Git. Keep the checkpoint and metrics with the dataset version used to train them.
+
+## Evaluation and limitations
+
+The training script reports accuracy, macro precision, macro recall, macro F1, and a confusion matrix on the held-out test split. Do not treat a good score on this small first dataset as proof of broad real-world species recognition. There are only 50 images per class, so visual duplicates and photographer/source bias should be reviewed before making strong claims.
 
 ## Run tests
 
@@ -45,12 +81,12 @@ Do not commit raw photos or dataset archives to Git. Preserve attribution for CC
 
 ## Roadmap
 
-1. Finalize and document the 30 animal classes
-2. Acquire permitted images while preserving attribution and licence metadata
-3. Audit image quality, class balance, and data leakage
-4. Train and evaluate a transfer-learning classifier with PyTorch
-5. Add top-k predictions, confidence calibration, and model limitations
-6. Expand the species catalogue and add conservation context
+1. Visually review image quality, labels, and near-duplicates
+2. Train and evaluate the baseline EfficientNet-B0 classifier
+3. Inspect per-class errors and improve the dataset
+4. Add top-k predictions and confidence calibration
+5. Expand the species catalogue with verified sources and conservation context
+6. Explore object detection and geographic wildlife exploration
 
 ## Responsible use
 
