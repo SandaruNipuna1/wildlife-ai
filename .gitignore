@@ -4,6 +4,7 @@ __pycache__/
 .coverage
 htmlcov/
 .venv/
+.venv-ml/
 venv/
 .env
 .DS_Store
@@ -16,4 +17,5 @@ data/metadata/*.json
 reports/
 models/*.pth
 models/*.pt
+models/*.metrics.json
 .ipynb_checkpoints/
