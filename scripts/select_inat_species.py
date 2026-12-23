@@ -253,6 +253,36 @@ def select_balanced_species(rows: list[dict[str, Any]], limit: int = 30) -> list
     return selected[:limit]
 
 
+
+def select_reserve_species(
+    rows: list[dict[str, Any]],
+    selected: list[dict[str, Any]],
+    per_group: int = 5,
+) -> list[dict[str, Any]]:
+    """Return popular, unselected species as a same-group reserve pool.
+
+    Annotation counts are only a shortlist signal; Open Data availability and
+    photo licences must still be checked by the API acquisition pipeline.
+    """
+    if per_group < 0:
+        raise ValueError("per_group cannot be negative.")
+    selected_ids = {row["category_id"] for row in selected}
+    reserves = []
+    for group in GROUP_TARGETS:
+        candidates = [
+            row for row in rows
+            if row["selection_group"] == group
+            and row["category_id"] not in selected_ids
+        ]
+        candidates.sort(key=lambda row: (
+            -int(row.get("image_count", 0)),
+            row.get("family_name", "").casefold(),
+            row.get("species_name", "").casefold(),
+        ))
+        reserves.extend(candidates[:per_group])
+    return reserves
+
+
 def write_species_candidates(rows: list[dict[str, Any]], output_path: Path) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     fields = [
@@ -273,12 +303,30 @@ def main() -> None:
     parser.add_argument("--annotations", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=Path("data/metadata/initial_30_species.csv"))
     parser.add_argument("--limit", type=int, default=30)
+    parser.add_argument(
+        "--alternates-output", type=Path, default=None,
+        help="Optionally write a same-group reserve species list for acquisition testing.",
+    )
+    parser.add_argument(
+        "--alternates-per-group", type=int, default=5,
+        help="Maximum reserve species per animal group (default: 5).",
+    )
     args = parser.parse_args()
 
     dataset = load_inat_json(args.annotations)
     candidates = rank_animal_species(dataset)
     selected = select_balanced_species(candidates, args.limit)
     write_species_candidates(selected, args.output)
+    if args.alternates_output:
+        reserves = select_reserve_species(
+            candidates, selected, per_group=args.alternates_per_group
+        )
+        write_species_candidates(reserves, args.alternates_output)
+        reserve_counts = Counter(row["selection_group"] for row in reserves)
+        print(f"Reserve species written to: {args.alternates_output}")
+        print("Reserve species by group:")
+        for group, count in sorted(reserve_counts.items()):
+            print(f"  {group}: {count}")
 
     available = Counter(row["selection_group"] for row in candidates)
     chosen = Counter(row["selection_group"] for row in selected)
