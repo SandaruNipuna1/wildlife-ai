@@ -110,3 +110,17 @@ def test_selected_rows_keep_taxonomy_and_common_names():
     assert all("order_name" in row and "family_name" in row for row in selected)
     assert all("common_name" in row for row in selected)
     assert all("diversity_group" in row for row in selected)
+
+
+
+def test_reserve_species_excludes_selected_and_preserves_group_balance():
+    from scripts.select_inat_species import select_reserve_species
+
+    rows = rank_animal_species(sample_dataset())
+    selected = select_balanced_species(rows, limit=6)
+    reserves = select_reserve_species(rows, selected, per_group=1)
+
+    selected_ids = {row["category_id"] for row in selected}
+    assert all(row["category_id"] not in selected_ids for row in reserves)
+    assert len({row["selection_group"] for row in reserves}) == len(reserves)
+    assert len(reserves) <= 6
