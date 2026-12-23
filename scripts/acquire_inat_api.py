@@ -311,11 +311,148 @@ def is_valid_image(content: bytes) -> bool:
         return False
 
 
-def download_manifest_images(
-    manifest: list[dict[str, Any]],
-    output_dir: Path,
-    pause: float = 0.15,
-) -> list[dict[str, Any]]:
+def download_image_bytes(
+    url: str,
+    retries: int = 4,
+    timeout: int = 60,
+) -> bytes:
+    """Download one image, retrying transient network and server failures."""
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    transient_errors = (
+        urllib.error.URLError, TimeoutError, socket.timeout,
+        ConnectionResetError, ConnectionAbortedError, BrokenPipeError,
+        http.client.IncompleteRead, http.client.RemoteDisconnected,
+    )
+    for attempt in range(retries):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            if error.code not in (429, 500, 502, 503, 504) or attempt == retries - 1:
+                raise
+            delay = min(45, 2 ** (attempt + 1))
+            print("Image server returned HTTP {}; retrying in {}s".format(error.code, delay))
+            time.sleep(delay)
+        except transient_errors as error:
+            if attempt == retries - 1:
+                raise
+            delay = min(45, 2 ** (attempt + 1))
+            print("Temporary image download error ({}); retrying in {}s".format(
+                error.__class__.__name__, delay
+            ))
+            time.sleep(delay)
+    raise RuntimeError("Image download failed after retries")
+
+
+    downloaded = []
+    for index, row in enumerate(manifest, start=1):
+        destination_dir = output_dir / safe_class_dir(row["species_name"])
+        destination_dir.mkdir(parents=True, exist_ok=True)
+        extension = Path(urlparse(row["image_url"]).path).suffix.lower()
+        if extension not in {".jpg", ".jpeg", ".png"}:
+            extension = ".jpg"
+        destination = destination_dir / "{}{}".format(row["photo_id"], extension)
+        if destination.exists() and destination.stat().st_size > 0:
+            print("[{}/{}] Already exists: {}".format(index, len(manifest), destination))
+            saved = dict(row)
+            saved["saved_path"] = destination.as_posix()
+            downloaded.append(saved)
+            continue
+        try:
+            content = download_image_bytes(row["image_url"])
+        except (
+            urllib.error.URLError, TimeoutError, socket.timeout,
+            ConnectionResetError, ConnectionAbortedError, BrokenPipeError,
+            http.client.IncompleteRead, http.client.RemoteDisconnected,
+        ) as error:
+            print("Failed to download photo {} after retries: {}".format(row["photo_id"], error))
+            continue
+        if not is_valid_image(content):
+            print("Skipped invalid image for photo {}".format(row["photo_id"]))
+            continue
+        temporary = destination.with_suffix(".jpg.part")
+        temporary.write_bytes(content)
+        temporary.replace(destination)
+        saved = dict(row)
+        saved["saved_path"] = destination.as_posix()
+        downloaded.append(saved)
+        if index % 25 == 0 or index == len(manifest):
+            print("Downloaded {}/{} images".format(index, len(manifest)))
+        time.sleep(pause)
+    return downloaded
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Prepare or download individually licensed iNaturalist Open Data photos."
+    )
+    parser.add_argument("--species-csv", type=Path, default=DEFAULT_SPECIES_CSV)
+    parser.add_argument("--manifest-output", type=Path, default=DEFAULT_MANIFEST)
+    parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--metadata-output", type=Path, default=DEFAULT_METADATA)
+    parser.add_argument("--images-per-species", type=int, default=None)
+    parser.add_argument("--max-pages-per-species", type=int, default=30)
+    parser.add_argument("--request-pause", type=float, default=1.0)
+    parser.add_argument(
+        "--download", action="store_true",
+        help="Explicitly download the individually selected CC0/CC BY photos.",
+    )
+    args = parser.parse_args()
+
+    species_rows = load_selected_species(args.species_csv, args.images_per_species)
+    print("Approved species: {}".format(len(species_rows)))
+    print("Target images: {}".format(sum(row["target_count"] for row in species_rows)))
+    print("Source: iNaturalist API + individually hosted Open Data photos (CC0 / CC BY)")
+
+    if args.download:
+        if not args.manifest_output.exists():
+            raise FileNotFoundError(
+                "No reviewed manifest found at {}. Run the script without --download first.".format(
+                    args.manifest_output
+                )
+            )
+        manifest = load_manifest(args.manifest_output)
+        print("Using your existing reviewed manifest: {}".format(args.manifest_output))
+    else:
+        manifest = collect_manifest(
+            species_rows,
+            max_pages_per_species=args.max_pages_per_species,
+            request_pause=args.request_pause,
+            checkpoint_path=args.manifest_output,
+        )
+        write_csv(manifest, args.manifest_output, MANIFEST_FIELDS)
+        counts = Counter(row["species_name"] for row in manifest)
+        print("\nCandidate manifest: {}".format(args.manifest_output))
+        print("Eligible candidates: {} / {}".format(
+            len(manifest), sum(row["target_count"] for row in species_rows)
+        ))
+        incomplete = [
+            "{} ({}/{})".format(row["species_name"], counts[row["species_name"]], row["target_count"])
+            for row in species_rows if counts[row["species_name"]] < row["target_count"]
+        ]
+        if incomplete:
+            print("WARNING: insufficient eligible observations for: " + "; ".join(incomplete))
+        print("\nMANIFEST-ONLY MODE: no image files were downloaded.")
+        print("Review the manifest, then rerun with --download to fetch these exact individual images.")
+        return
+
+    downloaded = download_manifest_images(manifest, args.output_dir)
+    write_csv(downloaded, args.metadata_output, OUTPUT_FIELDS)
+    downloaded_counts = Counter(row["species_name"] for row in downloaded)
+    print("\nVerified images downloaded: {} / {}".format(len(downloaded), len(manifest)))
+    print("Image metadata: {}".format(args.metadata_output))
+    missing = [
+        "{} ({}/{})".format(row["species_name"], downloaded_counts[row["species_name"]], row["target_count"])
+        for row in species_rows if downloaded_counts[row["species_name"]] < row["target_count"]
+    ]
+    if missing:
+        print("WARNING: some species are incomplete: " + "; ".join(missing))
+        raise SystemExit(1)
+    print("All requested images were downloaded and passed basic image verification.")
+
+
+if __name__ == "__main__":
+    main()
     downloaded = []
     for index, row in enumerate(manifest, start=1):
         destination_dir = output_dir / safe_class_dir(row["species_name"])
