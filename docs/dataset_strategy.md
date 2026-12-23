@@ -38,6 +38,12 @@ The original annotation workflow remains available:
 
     python -m scripts.select_inat_species --annotations data/external/train_mini.json.tar.gz --output data/metadata/initial_30_species.csv --limit 30
 
+To create a reserve list of up to five additional candidates per animal group (useful when a selected class has too few eligible open-data photos):
+
+    python -m scripts.select_inat_species --annotations data/external/train_mini.json.tar.gz --output data/metadata/initial_30_species.csv --alternates-output data/metadata/reserve_species.csv --alternates-per-group 5
+
+Reserve species are shortlisted using annotation counts, but must still pass the same live API, exact-taxon, Open Data host, and CC0/CC BY checks. They are not automatically approved replacements.
+
 Prepare a no-image-download candidate manifest from iNaturalist Open Data:
 
     python -m scripts.acquire_inat_api
