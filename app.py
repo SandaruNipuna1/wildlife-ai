@@ -58,7 +58,7 @@ if page == "Home":
     c1, c2, c3 = st.columns(3)
     c1.metric("Species in starter catalogue", len(SPECIES))
     c2.metric("Explorer", "Available")
-    c3.metric("Image classifier", "Training pending")
+    c3.metric("Image classifier", "Trained baseline")
 
     st.markdown("### Start exploring")
     left, middle, right = st.columns(3)
@@ -72,7 +72,7 @@ if page == "Home":
         st.markdown("#### 🌱 Understand conservation")
         st.write("Learn why species information and conservation context matter.")
 
-    st.info("EfficientNet-B0 training is now available. Train a checkpoint locally to enable real image predictions.")
+    st.info("A trained 30-species EfficientNet-B0 model is available locally. Prediction quality is still under evaluation.")
 
 elif page == "Identify species":
     st.title("📷 Identify an animal")
@@ -82,7 +82,7 @@ elif page == "Identify species":
     if uploaded:
         try:
             image = Image.open(uploaded).convert("RGB")
-            st.image(image, caption="Uploaded wildlife image", use_container_width=True)
+            st.image(image, caption="Uploaded wildlife image", width="stretch")
             if st.button("Analyze image", type="primary"):
                 with st.spinner("Analyzing image..."):
                     prediction = predict_species(image)
