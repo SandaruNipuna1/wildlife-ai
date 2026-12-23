@@ -76,7 +76,7 @@ if page == "Home":
 
 elif page == "Identify species":
     st.title("📷 Identify an animal")
-    st.write("Upload a clear image to identify it with the trained wildlife classifier once a checkpoint is available.")
+    st.write("Upload a clear image. The current model recognizes only its 30 training classes.")
     uploaded = st.file_uploader("Choose an image", type=["jpg", "jpeg", "png", "webp"])
 
     if uploaded:
@@ -84,19 +84,33 @@ elif page == "Identify species":
             image = Image.open(uploaded).convert("RGB")
             st.image(image, caption="Uploaded wildlife image", use_container_width=True)
             if st.button("Analyze image", type="primary"):
-                with st.spinner("Preparing image analysis..."):
+                with st.spinner("Analyzing image..."):
                     prediction = predict_species(image)
-                if prediction["mode"] != "model":
-                    st.warning("Demo mode: this result is a placeholder, not an AI prediction.")
-                st.subheader(prediction["label"])
-                st.metric("Confidence", f'{prediction["confidence"]:.1%}')
-                st.write(prediction["note"])
-                details = get_species(prediction["label"])
-                if details:
-                    st.markdown(f"**Scientific name:** *{details['scientific_name']}*")
-                    st.write(details["description"])
+
+                if prediction["mode"] == "uncertain":
+                    st.warning("Uncertain result — this image may show an animal outside the model's supported classes.")
+                    st.subheader("No reliable identification")
+                    st.metric("Highest model score", f'{prediction["confidence"]:.1%}')
+                    st.write(prediction["note"])
+                    st.markdown("**Closest matches (not confirmed identifications)**")
+                    for item in prediction["top_predictions"]:
+                        st.write(f"- {item['label']}: {item['confidence']:.1%}")
+                elif prediction["mode"] == "unavailable":
+                    st.error(prediction["note"])
+                else:
+                    st.success("Prediction from the trained model")
+                    st.subheader(prediction["label"])
+                    st.metric("Model confidence score", f'{prediction["confidence"]:.1%}')
+                    st.write(prediction["note"])
+                    details = get_species(prediction["label"])
+                    if details:
+                        st.markdown(f"**Scientific name:** *{details['scientific_name']}*")
+                        st.write(details["description"])
+                    st.markdown("**Other model matches**")
+                    for item in prediction["top_predictions"][1:]:
+                        st.write(f"- {item['label']}: {item['confidence']:.1%}")
         except Exception as exc:
-            st.error(f"Could not read this image: {exc}")
+            st.error(f"Could not read or analyze this image: {exc}")
     else:
         st.caption("Supported formats: JPG, JPEG, PNG, WEBP.")
 
@@ -140,4 +154,4 @@ else:
         "Avoid publishing precise locations of threatened wildlife."
     )
     st.markdown("### Technology")
-    st.write("Python · Streamlit · PyTorch (planned) · Computer Vision · Data Science")
+    st.write("Python · Streamlit · PyTorch · Computer Vision · Data Science")
