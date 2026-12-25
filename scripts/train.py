@@ -113,6 +113,7 @@ def main():
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", choices=["auto", "mps", "cuda", "cpu"], default="auto")
     parser.add_argument("--no-pretrained", action="store_true", help="Do not download ImageNet pretrained weights.")
+    parser.add_argument("--experiment-02", action="store_true", help="Use stronger augmentation, label smoothing, and a lower learning rate for a separate comparison run.")
     args = parser.parse_args()
 
     if args.epochs < 1 or args.batch_size < 1 or args.patience < 1:
@@ -236,7 +237,7 @@ def main():
         "training_config": {
             "epochs_requested": args.epochs,
             "batch_size": args.batch_size,
-            "learning_rate": args.learning_rate,
+            "learning_rate": effective_learning_rate,\n            "experiment_02": args.experiment_02,
             "seed": args.seed,
             "pretrained": not args.no_pretrained,
             "device": str(device),
