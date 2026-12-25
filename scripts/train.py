@@ -180,8 +180,7 @@ def main():
     model.classifier[1] = nn.Linear(model.classifier[1].in_features, len(class_names))
     model.to(device)
 
-    criterion = nn.CrossEntropyLoss()
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, weight_decay=0.0001)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=effective_learning_rate, weight_decay=0.0001)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="max", factor=0.3, patience=2)
 
     best_accuracy = -1.0
@@ -253,7 +252,8 @@ def main():
         "training_config": {
             "epochs_requested": args.epochs,
             "batch_size": args.batch_size,
-            "learning_rate": effective_learning_rate,\n            "experiment_02": args.experiment_02,
+            "learning_rate": effective_learning_rate,
+            "experiment_02": args.experiment_02,
             "seed": args.seed,
             "pretrained": not args.no_pretrained,
             "device": str(device),
