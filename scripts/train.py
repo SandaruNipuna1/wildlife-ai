@@ -132,13 +132,29 @@ def main():
     if any(not split_rows[name] for name in split_rows):
         raise ValueError("The split manifest must contain train, val, and test images.")
 
-    train_transform = transforms.Compose([
-        transforms.RandomResizedCrop(IMAGE_SIZE, scale=(0.75, 1.0)),
-        transforms.RandomHorizontalFlip(),
-        transforms.ColorJitter(brightness=0.15, contrast=0.15, saturation=0.15),
-        transforms.ToTensor(),
-        transforms.Normalize(MEAN, STD),
-    ])
+    if args.experiment_02:
+        train_transform = transforms.Compose([
+            transforms.RandomResizedCrop(IMAGE_SIZE, scale=(0.65, 1.0)),
+            transforms.RandomHorizontalFlip(),
+            transforms.RandomRotation(12),
+            transforms.ColorJitter(brightness=0.20, contrast=0.20, saturation=0.20),
+            transforms.ToTensor(),
+            transforms.Normalize(MEAN, STD),
+            transforms.RandomErasing(p=0.15, scale=(0.02, 0.12)),
+        ])
+        effective_learning_rate = args.learning_rate * 0.5
+        criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
+        print("Experiment 02: stronger augmentation + label smoothing")
+    else:
+        train_transform = transforms.Compose([
+            transforms.RandomResizedCrop(IMAGE_SIZE, scale=(0.75, 1.0)),
+            transforms.RandomHorizontalFlip(),
+            transforms.ColorJitter(brightness=0.15, contrast=0.15, saturation=0.15),
+            transforms.ToTensor(),
+            transforms.Normalize(MEAN, STD),
+        ])
+        effective_learning_rate = args.learning_rate
+        criterion = nn.CrossEntropyLoss()
     evaluation_transform = transforms.Compose([
         transforms.Resize(256),
         transforms.CenterCrop(IMAGE_SIZE),
