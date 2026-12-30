@@ -75,6 +75,19 @@ These files are local and ignored by Git. Keep the checkpoint and metrics with t
 
 The training script reports accuracy, macro precision, macro recall, macro F1, and a confusion matrix on the held-out test split. Do not treat a good score on this small first dataset as proof of broad real-world species recognition. There are only 50 images per class, so visual duplicates and photographer/source bias should be reviewed before making strong claims.
 
+
+## Experiment tracking
+
+The original baseline run on the current 1,500-image dataset achieved **82.50% test accuracy** and **82.46% macro F1** (240 held-out test images). This is an initial benchmark, not evidence of general wildlife recognition: each class has only eight test images, and the dataset is limited to 30 supported species.
+
+A separate Experiment 02 configuration is available. It applies stronger augmentation, label smoothing during training, and half the requested learning rate while writing to a separate checkpoint so the baseline is preserved:
+
+    python -m scripts.train --experiment-02 --epochs 15 --batch-size 8 --patience 5 --output models/wildlife_efficientnet_b0_exp02.pth
+
+Its metrics are written to `models/wildlife_efficientnet_b0_exp02.metrics.json`. Compare validation accuracy and macro F1 to select a candidate; use the held-out test set for final comparison only. Do not repeatedly tune against test results.
+
+For a fair comparison, validation and test losses use standard cross-entropy even when Experiment 02 uses label smoothing for training.
+
 ## Run tests
 
     python -m pytest
