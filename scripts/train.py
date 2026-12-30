@@ -180,6 +180,9 @@ def main():
     model.classifier[1] = nn.Linear(model.classifier[1].in_features, len(class_names))
     model.to(device)
 
+    # Use label smoothing only for gradient updates. Keep validation/test loss
+    # on standard cross-entropy so reported losses remain interpretable.
+    evaluation_criterion = nn.CrossEntropyLoss()
     optimizer = torch.optim.AdamW(model.parameters(), lr=effective_learning_rate, weight_decay=0.0001)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="max", factor=0.3, patience=2)
 
@@ -206,7 +209,7 @@ def main():
 
         train_loss = running_loss / max(seen, 1)
         train_accuracy = correct / max(seen, 1)
-        val_metrics = evaluate(model, loaders["val"], criterion, device, len(class_names))
+        val_metrics = evaluate(model, loaders["val"], evaluation_criterion, device, len(class_names))
         scheduler.step(val_metrics["accuracy"])
         history.append({
             "epoch": epoch,
@@ -237,7 +240,7 @@ def main():
 
     model.load_state_dict(best_state)
     model.to(device)
-    test_metrics = evaluate(model, loaders["test"], criterion, device, len(class_names))
+    test_metrics = evaluate(model, loaders["test"], evaluation_criterion, device, len(class_names))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     checkpoint = {
         "architecture": "efficientnet_b0",
