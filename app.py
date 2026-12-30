@@ -41,9 +41,10 @@ section[data-testid="stSidebar"] { background:#f4f7f1; }
 with st.sidebar:
     st.markdown("## 🐾 Wildlife AI")
     st.caption("A field guide powered by computer vision")
+    pages = ["Home", "Identify wildlife", "Species explorer", "Model & methodology", "About"]
+    requested_page = st.session_state.pop("page_override", "Home")
     page = st.radio(
-        "Explore",
-        ["Home", "Identify wildlife", "Species explorer", "Model & methodology", "About"],
+        "Explore", pages, index=pages.index(requested_page) if requested_page in pages else 0,
         label_visibility="collapsed",
     )
     st.divider()
