@@ -7,6 +7,7 @@ licensed, and attributed sources before using the information as a reference.
 SPECIES = [
     {
         "common_name": "African elephant",
+        "group": "Mammals",
         "scientific_name": "Loxodonta africana",
         "habitat": "Savannas, forests, and wetlands of sub-Saharan Africa",
         "diet": "Herbivore",
@@ -15,6 +16,7 @@ SPECIES = [
     },
     {
         "common_name": "Bengal tiger",
+        "group": "Mammals",
         "scientific_name": "Panthera tigris tigris",
         "habitat": "Forests, grasslands, and mangrove landscapes in South Asia",
         "diet": "Carnivore",
@@ -23,6 +25,7 @@ SPECIES = [
     },
     {
         "common_name": "Giant panda",
+        "group": "Mammals",
         "scientific_name": "Ailuropoda melanoleuca",
         "habitat": "Temperate mountain forests in central China",
         "diet": "Primarily bamboo",
@@ -31,6 +34,7 @@ SPECIES = [
     },
     {
         "common_name": "Sri Lankan leopard",
+        "group": "Mammals",
         "scientific_name": "Panthera pardus kotiya",
         "habitat": "Forests, scrublands, and other habitats across Sri Lanka",
         "diet": "Carnivore",
@@ -39,6 +43,7 @@ SPECIES = [
     },
     {
         "common_name": "Emperor penguin",
+        "group": "Birds",
         "scientific_name": "Aptenodytes forsteri",
         "habitat": "Antarctic sea ice and surrounding Southern Ocean",
         "diet": "Fish, squid, and krill",
@@ -52,7 +57,7 @@ def get_species(name: str):
     """Find a species by its common name, case-insensitively."""
     normalized = name.strip().casefold()
     return next(
-        (item for item in SPECIES if item["common_name"].casefold() == normalized),
+        (item for item in SPECIES if normalized in {item["common_name"].casefold(), item["scientific_name"].casefold()}),
         None,
     )
 
