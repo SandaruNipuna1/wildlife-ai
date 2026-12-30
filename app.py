@@ -3,7 +3,7 @@ import streamlit as st
 from PIL import Image
 
 from wildlife_ai.catalog import SPECIES, search_species, get_species
-from wildlife_ai.classifier import predict_species
+from wildlife_ai.classifier import DEFAULT_CHECKPOINT, predict_species
 
 st.set_page_config(
     page_title="Wildlife AI | Intelligent Wildlife Explorer",
@@ -58,7 +58,8 @@ if page == "Home":
     c1, c2, c3 = st.columns(3)
     c1.metric("Species in starter catalogue", len(SPECIES))
     c2.metric("Explorer", "Available")
-    c3.metric("Image classifier", "Trained baseline")
+    model_available = DEFAULT_CHECKPOINT.is_file()
+    c3.metric("Image classifier", "Available" if model_available else "Not installed")
 
     st.markdown("### Start exploring")
     left, middle, right = st.columns(3)
@@ -72,7 +73,10 @@ if page == "Home":
         st.markdown("#### 🌱 Understand conservation")
         st.write("Learn why species information and conservation context matter.")
 
-    st.info("A trained 30-species EfficientNet-B0 model is available locally. Prediction quality is still under evaluation.")
+    if model_available:
+        st.success("A trained 30-species EfficientNet-B0 checkpoint is available in this environment. Predictions are experimental and limited to its training classes.")
+    else:
+        st.info("The trained model checkpoint is not installed in this environment. You can still explore the wildlife catalogue; image identification becomes available after training or adding the checkpoint.")
 
 elif page == "Identify species":
     st.title("📷 Identify an animal")
