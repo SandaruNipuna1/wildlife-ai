@@ -1,6 +1,7 @@
+import torch
 from PIL import Image
 
-from wildlife_ai.classifier import predict_species
+from wildlife_ai.classifier import get_model_classes, predict_species
 
 
 def test_predict_reports_missing_checkpoint(tmp_path):
@@ -9,3 +10,13 @@ def test_predict_reports_missing_checkpoint(tmp_path):
     assert result["mode"] == "unavailable"
     assert result["label"] == "Model not trained yet"
     assert result["confidence"] == 0.0
+
+
+def test_get_model_classes_returns_empty_for_missing_checkpoint(tmp_path):
+    assert get_model_classes(tmp_path / "missing.pth") == []
+
+
+def test_get_model_classes_reads_checkpoint_labels(tmp_path):
+    checkpoint = tmp_path / "model.pth"
+    torch.save({"class_names": ["Ameiurus_melas", "Amia_calva"]}, checkpoint)
+    assert get_model_classes(checkpoint) == ["Ameiurus_melas", "Amia_calva"]
