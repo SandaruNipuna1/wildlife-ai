@@ -12,7 +12,7 @@ Wildlife AI combines a wildlife field-guide interface with an experimental image
 - Searchable starter species catalogue
 - Search by common name, scientific name, habitat and diet
 - Animal-group filtering
-- Model methodology, evaluation results and limitations page
+- Model methodology, evaluation results, supported checkpoint class list and limitations page
 - CPU, Apple Silicon MPS and CUDA inference support
 - Automated tests and GitHub Actions CI
 
@@ -82,7 +82,8 @@ See:
 ## Evaluation and review
 
 ```bash
-python -m scripts.evaluate --help
+python -m scripts.evaluate --checkpoint models/wildlife_efficientnet_b0_exp02.pth --split test
+python -m scripts.analyze_errors --checkpoint models/wildlife_efficientnet_b0_exp02.pth --metrics models/wildlife_efficientnet_b0_exp02.metrics.json
 python -m scripts.review_predictions --checkpoint models/wildlife_efficientnet_b0_exp02.pth --output-dir reports/model_review_exp02
 python -m pytest
 ```
