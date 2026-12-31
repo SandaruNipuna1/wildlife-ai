@@ -4,7 +4,7 @@ import streamlit as st
 from PIL import Image, UnidentifiedImageError
 
 from wildlife_ai.catalog import SPECIES, search_species, get_species
-from wildlife_ai.classifier import DEFAULT_CHECKPOINT, predict_species
+from wildlife_ai.classifier import DEFAULT_CHECKPOINT, get_model_classes, predict_species
 
 st.set_page_config(
     page_title="Wildlife AI | Wildlife Explorer",
@@ -178,6 +178,14 @@ elif page == "Model & methodology":
         {"Metric": "Correct / test images", "Experiment 01": "198 / 240", "Experiment 02": "199 / 240"},
     ])
     st.warning("The improvement is only one additional correct test image. The test set has eight images per class, so per-class estimates are coarse. These scores should not be generalized to all wildlife photographs.")
+    model_classes = get_model_classes(selected_checkpoint)
+    with st.expander("View the model's trained classes"):
+        if model_classes:
+            st.caption(f"{len(model_classes)} classes stored in the selected checkpoint.")
+            st.write(", ".join(name.replace("_", " ").replace("-", " ").title() for name in model_classes))
+        else:
+            st.info("A trained checkpoint is not available in this environment, so the class list cannot be loaded.")
+
     st.markdown("### Known limitations")
     st.markdown("- Closed-set classifier: it always chooses among the 30 known classes.")
     st.markdown("- Low-score warnings are a heuristic, not a validated unknown-species detector.")
