@@ -1,4 +1,4 @@
-"""Starter species catalogue.
+"""Curated starter species catalogue.
 
 Records are intentionally small and illustrative. Expand only with verified,
 licensed, and attributed sources before using the information as a reference.
@@ -53,26 +53,36 @@ SPECIES = [
 ]
 
 
+def _normalize(value: str) -> str:
+    """Normalize labels from the model (which uses underscores) and user input."""
+    return " ".join(value.replace("_", " ").replace("-", " ").split()).casefold()
+
+
 def get_species(name: str):
-    """Find a species by its common name, case-insensitively."""
-    normalized = name.strip().casefold()
+    """Find a species by common or scientific name, including model class labels."""
+    if not isinstance(name, str):
+        return None
+    normalized = _normalize(name)
     return next(
-        (item for item in SPECIES if normalized in {item["common_name"].casefold(), item["scientific_name"].casefold()}),
+        (
+            item for item in SPECIES
+            if normalized in {
+                _normalize(item["common_name"]),
+                _normalize(item["scientific_name"]),
+            }
+        ),
         None,
     )
 
 
 def search_species(query: str = ""):
-    """Search common names, scientific names, habitats, and diets."""
-    normalized = query.strip().casefold()
+    """Search common/scientific names, group, habitat, and diet."""
+    normalized = _normalize(query)
     if not normalized:
         return SPECIES.copy()
 
+    searchable_fields = ("common_name", "scientific_name", "group", "habitat", "diet")
     return [
-        item
-        for item in SPECIES
-        if normalized in item["common_name"].casefold()
-        or normalized in item["scientific_name"].casefold()
-        or normalized in item["habitat"].casefold()
-        or normalized in item["diet"].casefold()
+        item for item in SPECIES
+        if any(normalized in _normalize(item.get(field, "")) for field in searchable_fields)
     ]
