@@ -49,6 +49,18 @@ def _load_model(checkpoint_path: str, device_name: str):
     return model, class_names, preprocessing
 
 
+def get_model_classes(checkpoint_path: str | Path = DEFAULT_CHECKPOINT) -> list[str]:
+    """Return the ordered class labels stored in a checkpoint, or an empty list."""
+    if torch is None:
+        return []
+    checkpoint = Path(checkpoint_path)
+    if not checkpoint.is_file():
+        return []
+    payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    names = payload.get("class_names", [])
+    return [str(name) for name in names] if isinstance(names, list) else []
+
+
 def predict_species(image: Image.Image, checkpoint_path: str | Path = DEFAULT_CHECKPOINT) -> dict:
     """Predict a trained class and flag low-confidence, potentially out-of-scope images."""
     if not isinstance(image, Image.Image):
